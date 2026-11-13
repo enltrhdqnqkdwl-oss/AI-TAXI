@@ -1,0 +1,434 @@
+"""결산 장부 규칙 점검 스크립트.
+
+사용법:
+    python check_ledger.py <장부.xlsx> <결과.json> [--format <형식파일.json>] [--config <config.json>]
+
+판단기준표 v2.0의 9개 기준(B-1~B-6, A-1~A-3)을 데이터 조건으로 점검해
+'후보 목록'을 JSON으로 저장한다. 최종 판단(예외 확인, 설명, 수정분개)은
+SKILL.md 절차에 따라 Claude가 이 결과를 검토해서 한다.
+금액 계산은 모두 이 스크립트가 하고, Claude는 숫자를 직접 계산하지 않는다.
+
+정보가 없어 점검하지 못한 기준은 '점검하지 못한 기준'에 이유와 함께 남긴다.
+(조용히 건너뛰면 '오류 없음'으로 오해받기 때문)
+"""
+import argparse
+import json
+import re
+import sys
+from collections import defaultdict
+from pathlib import Path
+
+import pandas as pd
+
+HERE = Path(__file__).resolve().parent.parent
+
+LAW = {
+    "B-1": ("일반기업회계기준 제10장 문단 10.32, 10.34", "법인세법 제23조 제1항(결산조정)", "(차) 감가상각비 / (대) 감가상각누계액"),
+    "B-2": ("재무회계개념체계(발생기준) - 원문 미확인", "법인세법 제40조 제1항", "(차) 해당 비용 / (대) 미지급비용"),
+    "B-3": ("재무회계개념체계(발생기준) - 원문 미확인", "법인세법 제40조 제1항", "(차) 선급비용 / (대) 해당 비용(미경과분)"),
+    "B-4": ("일반기업회계기준 제6장 문단 6.17의2", "법인세법 제34조 제1항(결산조정)", "(차) 대손상각비 / (대) 대손충당금"),
+    "B-5": ("일반기업회계기준 제21장 문단 21.8 (DC형 예외 21.6, 21.7)", "법인세법 제33조 제1항(결산조정)", "(차) 퇴직급여 / (대) 퇴직급여충당부채"),
+    "B-6": ("현행 일반기업회계기준 직접 규정 확인 안 됨", "법인세법 제28조 제1항 제4호 나목, 제52조, 시행령 제88조 제1항 제6호, 제89조 제3항", "실제 내용(대여금·선급금·미지급금 등) 계정으로 대체"),
+    "A-1": ("해당 없음", "이중 계상 시 과다 손금", "중복 전표 취소"),
+    "A-2": ("일반기업회계기준 제10장 문단 10.14, 10.16", "법인세법 시행령 제31조 제3항 제1호 / 법인세법 제25조", "자산 계정 또는 기업업무추진비로 재분류"),
+    "A-3": ("일반기업회계기준 제2장 문단 2.41~2.43(참고)", "해당 없음", "반대로 입력한 전표를 찾아 수정"),
+}
+NAME = {
+    "B-1": "감가상각비 미계상", "B-2": "미지급비용 미계상", "B-3": "선급비용 기간귀속 오류",
+    "B-4": "대손충당금 미설정", "B-5": "퇴직급여충당부채 미설정", "B-6": "가지급금·가수금 미정리",
+    "A-1": "중복 입력", "A-2": "계정과목 분류 오류", "A-3": "비정상 잔액",
+}
+
+
+def merged_config(cfg_path, fmt_path):
+    cfg = json.loads(Path(cfg_path).read_text(encoding="utf-8"))
+    cfg.setdefault("header_rows", {})
+    if fmt_path:
+        fmt = json.loads(Path(fmt_path).read_text(encoding="utf-8"))
+        for k in ("sheets", "journal_columns", "balance_columns", "header_rows"):
+            if k in fmt:
+                cfg[k] = {**cfg.get(k, {}), **fmt[k]}
+        if "company_keys" in fmt:
+            cfg["company_keys"].update(fmt["company_keys"])
+    return cfg
+
+
+def load(ledger, cfg, skipped):
+    sh, jc, bc, hr = cfg["sheets"], cfg["journal_columns"], cfg["balance_columns"], cfg["header_rows"]
+    xl = pd.ExcelFile(ledger)
+    if sh["journal"] not in xl.sheet_names:
+        sys.exit(f"[형식 오류] 전표 시트 '{sh['journal']}'가 없습니다. 장부 시트: {xl.sheet_names}. "
+                 f"inspect_ledger.py로 형식 파일을 만들어 --format 으로 지정하세요.")
+
+    j = pd.read_excel(xl, sh["journal"], header=hr.get("journal", 0))
+    need = ["date", "account", "debit", "credit"]
+    lack = [jc[k] for k in need if jc.get(k) not in j.columns]
+    if lack:
+        sys.exit(f"[형식 오류] 전표 시트에 필수 열이 없습니다: {lack}. 실제 열: {list(j.columns)}")
+    j = j.rename(columns={v: k for k, v in jc.items() if v in j.columns})
+    for opt in ("voucher", "partner", "memo"):
+        if opt not in j.columns:
+            j[opt] = ""
+            skipped.append({"기준": "A-1" if opt == "partner" else "참고", "이유": f"전표에 '{jc.get(opt, opt)}' 열이 없어 이 정보 없이 점검함"})
+    j = j[j["account"].notna()].copy()
+    j["date"] = pd.to_datetime(j["date"], errors="coerce")
+    bad_dates = int(j["date"].isna().sum())
+    j = j[j["date"].notna()]
+    for c in ("debit", "credit"):
+        j[c] = pd.to_numeric(j[c], errors="coerce").fillna(0)
+    for c in ("partner", "memo", "voucher"):
+        j[c] = j[c].fillna("").astype(str)
+    j["account"] = j["account"].astype(str).str.strip()
+
+    b = None
+    if sh.get("balances") in xl.sheet_names:
+        b = pd.read_excel(xl, sh["balances"], header=hr.get("balances", 0))
+        lack = [v for v in bc.values() if v not in b.columns]
+        if lack:
+            skipped.append({"기준": "잔액 기반 점검", "이유": f"계정별 잔액 시트에 열이 없음: {lack}"})
+            b = None
+        else:
+            b = b.rename(columns={v: k for k, v in bc.items()})
+            b = b[b["account"].notna()].copy()
+            for c in ("opening", "closing"):
+                b[c] = pd.to_numeric(b[c], errors="coerce").fillna(0)
+            b["account"] = b["account"].astype(str).str.strip()
+            b["nature"] = b["nature"].fillna("").astype(str).str.strip()
+    else:
+        skipped.append({"기준": "B-1, B-4①, B-5②, B-6, A-3 및 잔액 조건", "이유": "계정별 잔액(기초·기말) 시트가 없어 잔액 기반 점검을 하지 못함"})
+
+    comp = {}
+    if sh.get("company") in xl.sheet_names:
+        c = pd.read_excel(xl, sh["company"], header=None)
+        for _, row in c.iterrows():
+            if len(row) >= 2 and pd.notna(row.iloc[0]):
+                comp[str(row.iloc[0]).strip()] = row.iloc[1]
+    return j, b, comp, bad_dates
+
+
+def pick(comp, keys):
+    for k in keys if isinstance(keys, list) else [keys]:
+        if k in comp and pd.notna(comp[k]) and str(comp[k]).strip():
+            return comp[k]
+    return None
+
+
+def run(ledger, cfg, company_info=None):
+    skipped, findings, exceptions, notes = [], [], [], []
+    j, b, comp, bad_dates = load(ledger, cfg, skipped)
+    if company_info:
+        comp.update(company_info)
+        notes.append("장부 밖에서 받은 회사 정보를 사용함: " + ", ".join(f"{k}={v}" for k, v in company_info.items()))
+    if bad_dates:
+        notes.append(f"날짜를 읽을 수 없는 전표 줄 {bad_dates}개를 제외함")
+    A, K, T, ck = dict(cfg["accounts"]), cfg["keywords"], cfg["thresholds"], cfg["company_keys"]
+
+    # 계정 이름 자동 연결: 목록 이름을 포함하는 계정(예: '화재보험료' ⊃ '보험료')을 같은 묶음으로 본다.
+    # 연결한 내역은 데이터 참고사항에 남겨 담당자가 확인할 수 있게 한다.
+    label = {"tangible_assets": "유형자산", "prepaid_targets": "선급비용 점검 대상 비용", "recurring_expenses": "매달 발생하는 비용",
+             "receivables": "매출채권", "repair_expense": "수선비", "welfare_like": "복리후생비류", "interest_expense": "이자비용",
+             "suspense_payment": "가지급금", "suspense_receipt": "가수금"}
+    all_names = set(j["account"]) | (set(b["account"]) if b is not None else set())
+    auto = []
+    for g in A.get("fuzzy_groups", []):
+        listed = A[g]
+        extra = sorted(a for a in all_names if a not in listed and any(n in a for n in listed)
+                       and not any(x in a for x in A.get("fuzzy_exclude", [])))
+        if extra:
+            A[g] = list(listed) + extra
+            auto.append(f"{label.get(g, g)} ← {', '.join(extra)}")
+    if auto:
+        notes.append("이름이 비슷해 자동으로 점검 대상에 연결한 계정: " + " / ".join(auto)
+                     + " (잘못 연결됐으면 담당자 확인 후 config.json에서 조정)")
+
+    def is_contra(name):
+        return any(k in name for k in A["contra_keywords"])
+
+    mv = j.groupby("account")[["debit", "credit"]].sum()
+    debit_sum, credit_sum = mv["debit"].to_dict(), mv["credit"].to_dict()
+
+    has_bal = b is not None
+    nature, opening, closing = {}, {}, {}
+    if has_bal:
+        nature = dict(zip(b["account"], b["nature"]))
+        opening = dict(zip(b["account"], b["opening"]))
+        sheet_closing = dict(zip(b["account"], b["closing"]))
+        for acc in set(nature) | set(mv.index):
+            nat = nature.get(acc, "")
+            move = debit_sum.get(acc, 0) - credit_sum.get(acc, 0)
+            dn = nat in ("자산", "비용")
+            calc = opening.get(acc, 0) + (move if dn else -move)
+            alt = opening.get(acc, 0) - (move if dn else -move)  # 차감계정을 반대 기준으로 적은 장부 대비
+            if acc not in nature:
+                notes.append(f"계정별 잔액 시트에 없는 계정이 전표에 있음: {acc}")
+                closing[acc] = calc
+                continue
+            sc = sheet_closing.get(acc, 0)
+            if is_contra(acc) and abs(alt - sc) <= 0.5:
+                closing[acc] = sc
+            else:
+                closing[acc] = calc
+                if abs(calc - sc) > 0.5:
+                    notes.append(f"잔액 불일치: {acc} 시트 기말 {sc:,.0f} / 기초+전표 계산 {calc:,.0f}")
+        if not ck:
+            pass
+
+    tot_d, tot_c = j["debit"].sum(), j["credit"].sum()
+    if abs(tot_d - tot_c) > 0.5:
+        notes.append(f"전표 전체 차변 합계 {tot_d:,.0f}와 대변 합계 {tot_c:,.0f}가 다름")
+
+    # 목록에 없지만 점검 대상과 비슷한 이름의 계정 (계정 이름 대응 누락 방지)
+    listed = set()
+    for k, v in A.items():
+        if isinstance(v, list) and k not in ("contra_keywords", "watch_keywords"):
+            listed.update(v)
+    all_acc = set(mv.index) | set(nature)
+    odd = sorted(a for a in all_acc if a not in listed and not is_contra(a)
+                 and any(w in a for w in A["watch_keywords"]))
+    if odd:
+        notes.append("점검 목록에 없지만 점검 대상과 비슷한 이름의 계정: " + ", ".join(odd)
+                     + " → config.json 계정 묶음에 넣을지 확인 필요")
+
+    def bal(names):
+        return sum(closing.get(n, 0) for n in names)
+
+    def dsum(names):
+        return sum(debit_sum.get(n, 0) for n in names)
+
+    def add(code, verdict, where, evidence, amount=None):
+        acc, tax, fix = LAW[code]
+        findings.append({
+            "기준": code, "오류 유형": NAME[code], "판정": verdict, "위치": where,
+            "근거 데이터": evidence, "금액": None if amount is None else round(float(amount)),
+            "회계 근거": acc, "세법 근거": tax, "바른 처리 예": fix,
+        })
+
+    cd_raw = pick(comp, ck["closing_date"])
+    if cd_raw is None:
+        cdate = j["date"].max()
+        notes.append(f"결산일 정보가 없어 마지막 전표일({cdate:%Y-%m-%d})을 결산일로 봄")
+    else:
+        cdate = pd.to_datetime(cd_raw)
+    accrued = bal(A["accrued_expenses"]) if has_bal else None
+    prepaid = bal(A["prepaid_expenses"]) if has_bal else None
+
+    # B-1 감가상각비
+    # 위치 표기 약속: 위치 = 수정해야 할 계정·전표. B-1은 빠진 감가상각비와 변동 없는 누계액을 한 건으로 묶는다.
+    if has_bal:
+        tang = [a for a in A["tangible_assets"] if closing.get(a, 0) > 0]
+        stale = [acc for acc in closing
+                 if A["accumulated_depreciation_keyword"] in acc and acc in opening
+                 and debit_sum.get(acc, 0) == 0 and credit_sum.get(acc, 0) == 0 and opening[acc] != 0]
+        no_dep = dsum(A["depreciation_expense"]) == 0
+        if tang and no_dep:
+            ev = f"유형자산({', '.join(tang)}) 기말 합계 {bal(tang):,.0f}원인데 감가상각비 0원"
+            if stale:
+                ev += f", 감가상각누계액 {len(stale)}개 계정 모두 기초와 같음(당기 상각 없음)"
+            add("B-1", "누락 의심", ", ".join([A["depreciation_expense"][0]] + stale), ev, bal(tang))
+        else:
+            for acc in stale:
+                add("B-1", "누락 의심", acc, f"감가상각누계액 기말 = 기초 ({abs(opening[acc]):,.0f}원), 당기 상각 없음")
+    else:
+        rows = j[j["account"].isin(A["tangible_assets"])]
+        if not rows.empty and dsum(A["depreciation_expense"]) == 0:
+            add("B-1", "확인 필요", "유형자산 계정", "유형자산 거래는 있는데 감가상각비 0원 (기말 잔액 정보 없음)")
+
+    # B-2 미지급비용
+    for acc in A["recurring_expenses"]:
+        rows = j[(j["account"] == acc) & (j["debit"] > 0)]
+        if rows.empty:
+            continue
+        months = set(rows["date"].dt.month)
+        early = len([m for m in months if m <= 11])
+        if early >= T["recurring_min_months"] and 12 not in months and (accrued in (None, 0)):
+            avg = rows[rows["date"].dt.month <= 11]["debit"].sum() / early
+            tail = ", 미지급비용 0원" if accrued == 0 else " (미지급비용 잔액 정보 없음)"
+            add("B-2", "누락 의심", acc, f"1~11월 중 {early}개월 발생, 12월 없음{tail} (월평균 {avg:,.0f}원)", avg)
+    if has_bal and bal(A["borrowings"]) > 0 and accrued == 0:
+        rows = j[j["account"].isin(A["interest_expense"]) & (j["debit"] > 0)]
+        n = len(set(rows["date"].dt.month))
+        if n < 12:
+            add("B-2", "확인 필요", "이자비용",
+                f"차입금 기말 {bal(A['borrowings']):,.0f}원, 이자비용 발생 {n}개월, 미지급비용 0원 (분기·연 단위 지급인지 확인)")
+
+    # B-3 선급비용
+    # ① 보험료·임차료 등 큰 금액(월평균 6배 이상) ② 비용 계정 적요에 다음 해 기간 표기
+    # ③ 그 지출이 선급비용으로 처리되지 않음: 같은 전표에 선급비용 줄이 없고, 같은 거래처의 선급비용 차변 기록도 없음
+    pat = re.compile(K["next_period_pattern"])
+    pp = A["prepaid_expenses"]
+    pp_vouchers = set(j[j["account"].isin(pp)]["voucher"]) - {""}
+    pp_partners = set(j[j["account"].isin(pp) & (j["debit"] > 0)]["partner"]) - {""}
+    expense_accts = {a for a, n in nature.items() if n == "비용"} if has_bal else set(A["prepaid_targets"])
+    seen = set()
+    for acc in sorted(expense_accts | set(A["prepaid_targets"])):
+        rows = j[(j["account"] == acc) & (j["debit"] > 0)]
+        if rows.empty:
+            continue
+        avg = rows["debit"].sum() / 12
+        for idx, r in rows.iterrows():
+            big = acc in A["prepaid_targets"] and avg > 0 and r["debit"] >= T["prepaid_multiple"] * avg
+            nextp = any(int(y) > cdate.year for y in pat.findall(r["memo"]))
+            if not (big or nextp) or idx in seen:
+                continue
+            seen.add(idx)
+            if (r["voucher"] and r["voucher"] in pp_vouchers) or (r["partner"] and r["partner"] in pp_partners):
+                continue  # 선급비용으로 나눠 처리한 흔적이 있음 → 정상
+            why = []
+            if big:
+                why.append(f"월평균 {avg:,.0f}원의 {r['debit'] / avg:.1f}배")
+            if nextp:
+                why.append("적요에 다음 해 기간 표기")
+            tail = "선급비용 처리 기록 없음" if has_bal else "선급비용 잔액 정보 없음"
+            add("B-3", "확인 필요", f"전표 {r['voucher']} ({r['date']:%Y-%m-%d}, {acc})",
+                f"{r['debit']:,.0f}원, " + ", ".join(why) + f", {tail}", r["debit"])
+
+    # B-4 대손충당금
+    if has_bal:
+        recv = [a for a in A["receivables"] if closing.get(a, 0) > 0]
+        allow = sum(abs(v) for k, v in closing.items() if A["allowance_keyword"] in k)
+        if recv and allow == 0 and dsum(A["bad_debt_expense"]) == 0:
+            add("B-4", "누락 의심", "대손충당금",
+                f"매출채권({', '.join(recv)}) 기말 {bal(recv):,.0f}원, 대손충당금 0원, 대손상각비 0원", bal(recv))
+    if (j["partner"] != "").any():
+        rj = j[j["account"].isin(A["receivables"])]
+        for p, g in rj.groupby("partner"):
+            if not p:
+                continue
+            net = g["debit"].sum() - g["credit"].sum()
+            if net > 0 and g["credit"].sum() == 0 and (cdate - g["date"].min()).days >= 180:
+                add("B-4", "확인 필요", f"거래처 {p}",
+                    f"매출채권 {net:,.0f}원, 기간 중 회수 기록 없음 (첫 발생 {g['date'].min():%Y-%m-%d})", net)
+    else:
+        skipped.append({"기준": "B-4②", "이유": "거래처 정보가 없어 거래처별 미회수 채권을 보지 못함"})
+
+    # B-5 퇴직급여충당부채
+    pension = str(pick(comp, ck["pension_type"]) or "").upper()
+    sal, ret = dsum(A["salary"]), dsum(A["retirement_expense"])
+    rl = A["retirement_liability"]
+    if sal > 0 and ret == 0:
+        unchanged = all(debit_sum.get(a, 0) == 0 and credit_sum.get(a, 0) == 0 for a in rl)
+        if unchanged and "DC" in pension:
+            exceptions.append({"기준": "B-5", "내용": "퇴직급여·충당부채 변동 없음",
+                               "정상으로 본 이유": f"퇴직연금 유형 '{pension}' (DC형은 기여금만 비용, 충당부채 미인식: 문단 21.6)"})
+        elif unchanged:
+            add("B-5", "확인 필요", ", ".join(rl),
+                f"급여 {sal:,.0f}원 지급, 퇴직급여 0원, 충당부채 변동 없음, 퇴직연금 유형 '{pension or '정보 없음'}'")
+            if not pension:
+                skipped.append({"기준": "B-5 예외", "이유": "퇴직연금 유형 정보가 없어 DC형 예외 여부를 판단하지 못함"})
+
+    # B-6 가지급금·가수금
+    ceo = str(pick(comp, ck["ceo_name"]) or "").strip()
+    if not ceo:
+        skipped.append({"기준": "B-6②", "이유": "대표자 이름 정보가 없어 특수관계인 여부를 적요의 '대표·주주' 같은 단어로만 판단함"})
+    rp_words = K["related_party"] + ([ceo] if ceo else [])
+    for acc in A["suspense_payment"] + A["suspense_receipt"]:
+        if has_bal:
+            amt = closing.get(acc, 0)
+        else:
+            amt = debit_sum.get(acc, 0) - credit_sum.get(acc, 0)
+            if acc in A["suspense_receipt"]:
+                amt = -amt
+        if abs(amt) < 0.5:
+            continue
+        rows = j[j["account"] == acc]
+        text = " ".join(rows["partner"].tolist() + rows["memo"].tolist())
+        rp = acc in A["suspense_payment"] and any(w and w in text for w in rp_words)
+        basis = "기말 잔액" if has_bal else "당기 증감(기초 잔액 정보 없음)"
+        add("B-6", "세무 리스크 경고" if rp else "정리 필요", acc,
+            f"{basis} {amt:,.0f}원" + (" / 상대방·적요에 특수관계인 표현 있음" if rp else ""), amt)
+
+    # A-1 중복 입력
+    # 판단기준표 A-1 예외(매월 같은 금액인 정기 거래)를 코드로 반영:
+    #  ① 두 전표 적요의 "N월분"이 서로 다르면 정기 거래
+    #  ② 같은 계정·거래처·금액이 recurring_min_months개월 이상 반복되고 두 전표가 서로 다른 달이면 정기 거래
+    # 같은 전표 쌍에서 여러 줄(비용 줄·부가세 줄 등)이 걸리면 하나로 묶는다.
+    days = T["duplicate_days"]
+    month_tag = re.compile(r"(\d{1,2})\s*월\s*분")
+    pairs, regular = {}, {}
+    for (acc, p), g in j[j["debit"] > 0].groupby(["account", "partner"]):
+        for amt, g2 in g.groupby("debit"):
+            if len(g2) < 2:
+                continue
+            g2 = g2.sort_values("date")
+            ds, vs, ms = g2["date"].tolist(), g2["voucher"].tolist(), g2["memo"].tolist()
+            n_months = g2["date"].dt.to_period("M").nunique()
+            for i in range(1, len(ds)):
+                if (ds[i] - ds[i - 1]).days > days or (vs[i] and vs[i] == vs[i - 1]):
+                    continue
+                key = (vs[i - 1], vs[i]) if vs[i] else (f"{ds[i - 1]:%Y-%m-%d}", f"{ds[i]:%Y-%m-%d}", p)
+                t1, t2 = month_tag.search(ms[i - 1]), month_tag.search(ms[i])
+                reason = None
+                if t1 and t2 and t1.group(1) != t2.group(1):
+                    reason = f"적요가 '{t1.group(1)}월분'·'{t2.group(1)}월분'으로 서로 다른 달의 거래"
+                elif n_months >= T["recurring_min_months"] and ds[i].to_period("M") != ds[i - 1].to_period("M"):
+                    reason = f"같은 금액이 {n_months}개월에 걸쳐 매달 반복되는 정기 거래이고 두 전표가 서로 다른 달"
+                if reason:
+                    if key not in regular or amt > regular[key][2]:
+                        regular[key] = (acc, p, amt, reason)
+                else:
+                    pairs.setdefault(key, {"lines": [], "dates": (ds[i - 1], ds[i]), "partner": p})
+                    pairs[key]["lines"].append((acc, amt))
+    for key, (acc, p, amt, reason) in regular.items():
+        if key in pairs:
+            continue
+        where = f"전표 {key[0]}, {key[1]}" if len(key) == 2 else f"{key[0]}·{key[1]} {p}"
+        exceptions.append({"기준": "A-1", "내용": f"{where} — {acc} / {p or '거래처 없음'} / {amt:,.0f}원",
+                           "정상으로 본 이유": reason + " (판단기준표 A-1 예외)"})
+    for key, v in pairs.items():
+        lines = sorted(v["lines"], key=lambda x: -x[1])
+        d1, d2 = v["dates"]
+        where = f"전표 {key[0]}, {key[1]}" if len(key) == 2 else f"{key[0]}·{key[1]} 전표"
+        detail = " + ".join(f"{a} {m:,.0f}원" for a, m in lines)
+        add("A-1", "중복 의심", where,
+            f"{detail} / {v['partner'] or '거래처 없음'} / {d1:%m-%d}·{d2:%m-%d}", lines[0][1])
+
+    # A-2 계정과목 분류
+    for _, r in j[j["account"].isin(A["repair_expense"]) & (j["debit"] >= T["repair_amount"])].iterrows():
+        add("A-2", "확인 필요", f"전표 {r['voucher']} ({r['date']:%Y-%m-%d})",
+            f"수선비 {r['debit']:,.0f}원 (600만원 이상: 자본적 지출 여부 확인)", r["debit"])
+    for _, r in j[j["account"].isin(A["welfare_like"]) & (j["debit"] > 0)].iterrows():
+        hit = [w for w in K["entertainment"] if w in r["memo"] or w in r["partner"]]
+        if hit:
+            add("A-2", "확인 필요", f"전표 {r['voucher']} ({r['date']:%Y-%m-%d}, {r['account']})",
+                f"{r['debit']:,.0f}원, 적요·거래처에 '{', '.join(hit)}' (기업업무추진비 여부 확인)", r["debit"])
+
+    # A-3 비정상 잔액 (차감계정 제외)
+    if has_bal:
+        for acc, v in closing.items():
+            nat = nature.get(acc, "")
+            if nat in ("자산", "부채") and v < -0.5 and not is_contra(acc):
+                add("A-3", "오류 의심", acc, f"{nat} 계정인데 기말 잔액이 반대 방향 ({v:,.0f}원)", v)
+
+    return {
+        "장부": str(ledger), "결산일": f"{cdate:%Y-%m-%d}",
+        "전표 줄 수": int(len(j)), "계정 수": int(len(all_acc)),
+        "후보": findings, "정상으로 본 예외": exceptions,
+        "점검하지 못한 기준": skipped, "데이터 참고사항": notes,
+    }
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("ledger")
+    ap.add_argument("out")
+    ap.add_argument("--format", default=None)
+    ap.add_argument("--config", default=str(HERE / "config.json"))
+    ap.add_argument("--company-info", default=None,
+                    help='장부에 없는 회사 정보 JSON 파일. 예: {"퇴직연금 유형": "DC형", "대표이사": "홍길동", "결산일": "2026-12-31"}')
+    a = ap.parse_args()
+    cfg = merged_config(a.config, a.format)
+    info = json.loads(Path(a.company_info).read_text(encoding="utf-8")) if a.company_info else None
+    res = run(a.ledger, cfg, info)
+    for i, f in enumerate(res["후보"], 1):
+        f["번호"] = f"F-{i:02d}"
+    Path(a.out).write_text(json.dumps(res, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
+    cnt = defaultdict(int)
+    for f in res["후보"]:
+        cnt[f["기준"]] += 1
+    print(f"후보 {len(res['후보'])}건 {dict(cnt)} / 예외 {len(res['정상으로 본 예외'])}건 / "
+          f"점검 못 함 {len(res['점검하지 못한 기준'])}건 / 참고 {len(res['데이터 참고사항'])}건")
+    print(f"저장: {a.out}")
+
+
+if __name__ == "__main__":
+    main()
