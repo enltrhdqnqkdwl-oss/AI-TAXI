@@ -504,7 +504,8 @@ def e2e_grade(run_dir):
     e2e = run_dir / "e2e"
     sample = next(s for s in facts["exam"]["sets"] if s["name"] == facts["e2e_sample"])
     review = e2e / "검토결과.json"
-    reports = sorted(e2e.glob("*.xlsx"))
+    reports = sorted(p for p in e2e.glob("*.xlsx") if p.name != Path(sample["ledger"]).name
+                     and not p.name.startswith("~$"))
     log_p = e2e / "진행기록.json"
     log = json.loads(log_p.read_text(encoding="utf-8")) if log_p.exists() else {}
     out = {"sample": sample["name"], "review_exists": review.exists(), "report_files": [p.name for p in reports],

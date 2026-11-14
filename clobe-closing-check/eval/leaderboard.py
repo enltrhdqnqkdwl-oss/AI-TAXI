@@ -19,7 +19,6 @@ EVAL = Path(__file__).resolve().parent
 PROJECT = EVAL.parent
 CFG = json.loads((EVAL / "config.json").read_text(encoding="utf-8"))
 RUBRIC = json.loads((EVAL / "rubric.json").read_text(encoding="utf-8"))
-REPO_PREFIX = None
 
 
 def git(*args, check=False):
@@ -55,7 +54,7 @@ def main():
     a = ap.parse_args()
     ver, rows, champ = board()
     print(f"심사 버전 {ver} 순위표")
-    print(f"- main(현재 챔피언): {champ['total'] if champ else '기록 없음'}점")
+    print(f"- main(현재 챔피언): {str(champ['total']) + '점' if champ else '기록 없음'}")
     ranked = sorted(rows, key=lambda r: -(r["best"]["total"] if r["best"] else -1))
     for i, r in enumerate(ranked, 1):
         b = r["best"]
