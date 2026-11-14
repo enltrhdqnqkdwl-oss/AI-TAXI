@@ -194,7 +194,7 @@ def save(s):
     hist = d / "history.csv"
     new = not hist.exists()
     with open(hist, "a", encoding="utf-8", newline="") as fh:
-        w = csv.writer(fh)
+        w = csv.writer(fh, lineterminator="\n")   # 윈도우·맥 모두 LF (.gitattributes와 맞춤)
         if new:
             w.writerow(["run_id", "rubric_version", "branch", "commit", "total", "scale100", "valid", "complete",
                         "skill_dirty", "eligible_for_best"])
