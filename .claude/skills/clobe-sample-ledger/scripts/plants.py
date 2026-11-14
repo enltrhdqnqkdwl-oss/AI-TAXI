@@ -1,10 +1,11 @@
-"""심을 오류(9종)와 함정(6종) 목록.
+"""심을 오류(13종)와 함정(14종) 목록. 판단기준표 v3.0 기준.
 
 각 항목은 세 단계로 움직인다.
-  setup(gen)    : 장부를 만들기 전 조건 설정(예: 기초 대손충당금 0)
+  setup(gen)    : 장부를 만들기 전 조건 설정(예: 기초 대손충당금 0, 외화예금 만들기)
   prepare(gen)  : '바르게 처리된' 상황을 장부에 만든다(정답 장부에도 들어감)
   inject(L,gen) : 오류만 심는다(오류 장부에만 적용). 바꾼 전표를 changed에 기록
 위치(locs)는 ("jv", 전표 uid) 또는 ("acct", 계정과목) — 전표번호는 마지막에 매긴다.
+위치 표기는 탐지 스킬의 references/location-convention.md를 따른다.
 """
 import random
 from datetime import date, timedelta
@@ -14,10 +15,13 @@ from model import Line, END, YEAR, bizday, month_day
 ERROR_NAMES = {
     "B-1": "감가상각비 미계상", "B-2": "미지급비용 미계상", "B-3": "선급비용 기간귀속 오류",
     "B-4": "대손충당금 미설정", "B-5": "퇴직급여충당부채 미설정", "B-6": "가지급금·가수금 미정리",
+    "B-7": "재고자산·매출원가 대체 누락", "B-8": "법인세비용 미계상", "B-9": "부가세예수금·대급금 미정리",
+    "B-10": "외화환산 누락",
     "A-1": "중복 입력", "A-2": "계정과목 분류 오류", "A-3": "비정상 잔액(차변·대변 반대 입력)",
 }
-ERROR_ORDER = ["B-1", "B-2", "B-3", "B-4", "B-5", "B-6", "A-1", "A-2", "A-3"]
-INJECT_ORDER = ["A-1", "A-2", "A-3", "B-6", "B-2", "B-3", "B-4", "B-5", "B-1"]
+ERROR_ORDER = ["B-1", "B-2", "B-3", "B-4", "B-5", "B-6", "B-7", "B-8", "B-9", "B-10", "A-1", "A-2", "A-3"]
+# B-8(법인세)은 다른 오류가 끝난 뒤, B-7(매출원가)은 B-8 앞
+INJECT_ORDER = ["A-1", "A-2", "A-3", "B-6", "B-2", "B-3", "B-4", "B-5", "B-1", "B-10", "B-9", "B-7", "B-8"]
 
 TRAP_NAMES = {
     "DC형퇴직연금": ("B-5", "DC형 퇴직연금만 있어 퇴직급여충당부채가 없음"),
@@ -26,11 +30,34 @@ TRAP_NAMES = {
     "소액수선비": ("A-2", "600만원 미만의 큰 수선비"),
     "가지급금기중정리": ("B-6", "기중에 생겼다가 정산된 출장 가지급금"),
     "선급보험료정상": ("B-3", "1년치 보험료를 선급비용으로 바르게 나눈 처리"),
+    "서비스업매출원가없음": ("B-7", "서비스업이라 상품·제품 매출원가가 없음"),
+    "세전손실": ("B-8", "법인세비용차감전 손실이라 법인세비용 0원"),
+    "부가세결산상계": ("B-9", "부가세를 결산 때 상계해 미지급세금으로 정리"),
+    "외화기말환산": ("B-10", "외화예금을 기말 환율로 환산함"),
+    "분기이자": ("B-2", "차입금 이자를 분기마다 지급(이자비용이 4개월에만 있음)"),
+    "주중재구매": ("A-1", "같은 거래처·같은 금액을 같은 주에 두 번 정상 구매(적요 다름, 4일 간격)"),
+    "기중취득자산": ("B-1", "기중에 산 비품을 월할로 감가상각"),
+    "대손충당금기설정": ("B-4", "대손충당금을 이미 설정해 두고 기말에 부족분만 추가"),
 }
 TRAP_ORDER = list(TRAP_NAMES)
-CONFLICTS = {("B-5", "DC형퇴직연금"), ("B-6", "가지급금기중정리"), ("B-3", "선급보험료정상")}
+CONFLICTS = {("B-5", "DC형퇴직연금"), ("B-6", "가지급금기중정리"), ("B-3", "선급보험료정상"),
+             ("B-7", "서비스업매출원가없음"), ("B-8", "세전손실"), ("B-7", "세전손실"),
+             ("B-9", "부가세결산상계"), ("B-10", "외화기말환산"), ("B-2", "분기이자"),
+             ("B-1", "기중취득자산"), ("B-4", "대손충당금기설정")}
 
-VARIANTS = {"B-2": ["급여", "이자비용"], "B-6": ["가지급금", "가수금"], "A-2": ["수선비", "복리후생비"]}
+VARIANTS = {"B-2": ["급여", "이자비용"], "B-6": ["가지급금", "가수금"], "A-2": ["수선비", "복리후생비"],
+            "B-9": ["1기정리", "기말상계"]}
+
+
+def allowed(code, industry, detail):
+    """업종·현실감 모드 때문에 넣을 수 없는 항목이면 그 이유를, 넣을 수 있으면 None을 돌려준다."""
+    if code == "B-7" and (industry == "서비스업" or not detail):
+        return "B-7은 도소매업·제조업의 상세 모드에서만 심을 수 있습니다(기말 매출원가 대체 분개가 있어야 함)"
+    if code in ("B-9", "부가세결산상계") and not detail:
+        return f"{code}는 부가세가 있는 상세 모드에서만 넣을 수 있습니다"
+    if code == "서비스업매출원가없음" and industry != "서비스업":
+        return "'서비스업매출원가없음' 함정은 서비스업에서만 넣을 수 있습니다"
+    return None
 
 
 def won(x):
@@ -50,6 +77,7 @@ def jl(lines):
 
 class Plant:
     kind = "오류"
+    judgement = False      # True: 기준에 '확인 필요'로 걸리지만 실제로는 정상(사람 판단 영역)인 함정
 
     def __init__(self, code, seed, variant=None, month=None):
         self.code = code
@@ -90,6 +118,9 @@ class Plant:
         pass
 
     def inject(self, L, gen):
+        pass
+
+    def finish(self, L, gen):
         pass
 
     def remove(self, L, e):
@@ -325,6 +356,73 @@ class A3(Plant):
         self.aux = [("jv", e.uid)]
 
 
+class B7(Plant):
+    def inject(self, L, gen):
+        e = L.one("cogs")
+        inv = gen.ind["inventory"]
+        self.how = (f"12/31 기말 매출원가 대체 분개({won(e.total())})를 넣지 않음 → 상품·제품 매출이 있는데 매출원가 0원, "
+                    f"매입액이 모두 {inv}(재고자산)에 남음")
+        self.correct = f"12/31 {jl(e.lines)} (기초 재고 + 당기 매입 - 기말 재고 실사액)"
+        self.locs = [("acct", gen.ind["cogs"]), ("acct", inv)]
+        self.remove(L, e)
+
+
+class B8(Plant):
+    def setup(self, gen):
+        gen.opt["margin"] = self.rng.uniform(0.09, 0.15)    # 다른 오류가 있어도 이익이 남게
+
+    def inject(self, L, gen):
+        e = L.one("tax")
+        self.how = (f"법인세비용차감전이익 {won(gen.pretax_amount)}이 났는데 12/31 법인세비용·미지급법인세 "
+                    f"({won(e.total())})를 잡지 않음")
+        self.correct = f"12/31 {jl(e.lines)} (약식 계산. 실제 금액은 세무조정 후 산출세액으로 확정)"
+        self.locs = [("acct", "법인세비용"), ("acct", "미지급법인세")]
+        self.remove(L, e)
+
+
+class B9(Plant):
+    def inject(self, L, gen):
+        h1 = L.one("vat_h1")
+        if self.variant == "1기정리" and any(l.account == "미수금" for l in h1.lines):
+            self.variant = "기말상계"      # 1기가 환급이면 '납부를 비용으로 처리'하는 상황이 안 맞아 방식 ②로
+        if self.variant == "1기정리":
+            paid = sum(l.cr for l in h1.lines if l.account == "보통예금")
+            before = jl(h1.lines)
+            party = h1.lines[0].party
+            memo = f"{YEAR}년 1기 부가세 납부"
+            h1.lines = [Line("세금과공과", dr=paid, party=party, memo=memo),
+                        Line("보통예금", cr=paid, party=party, memo=memo)]
+            self.changed.add(h1.uid)
+            self.how = (f"{ds(h1.date)} 1기 확정신고 부가세 {won(paid)}을 납부하면서 세금과공과(비용)로 처리하고 "
+                        f"부가세예수금·대급금을 정리하지 않음 → 상반기분 예수금·대급금이 기말까지 남음")
+            self.correct = f"{ds(h1.date)} {before}"
+            self.aux = [("jv", h1.uid)]
+        else:
+            e = L.one("vat_h2")
+            self.how = (f"12/31 2기 부가세 결산 상계 분개({won(e.total())})를 넣지 않음 → 기말에 부가세예수금과 "
+                        f"부가세대급금이 상계되지 않고 둘 다 남음")
+            self.correct = f"12/31 {jl(e.lines)}"
+            self.remove(L, e)
+        self.expected = "누락 의심 또는 정리 필요"
+        self.locs = [("acct", "부가세예수금"), ("acct", "부가세대급금")]
+
+
+class B10(Plant):
+    def setup(self, gen):
+        gen.opt["fx"] = True
+
+    def inject(self, L, gen):
+        e = L.one("fx_reval")
+        pl = next(l.account for l in e.lines if l.account != "외화예금")
+        other = "외화환산손실" if pl == "외화환산이익" else "외화환산이익"
+        self.how = (f"외화예금 USD {gen.fx_usd:,}을 기말 환율({gen.fx_rate_end:,}원)로 환산하지 않음 "
+                    f"(장부가 {won(gen.fx_book)}, 환산 차이 {won(e.total())})")
+        self.correct = f"12/31 {jl(e.lines)}"
+        self.locs = [("acct", "외화예금"), ("acct", pl)]
+        self.aux = [("acct", other)]
+        self.remove(L, e)
+
+
 # ── 함정 ────────────────────────────────────────────────────
 class Trap(Plant):
     kind = "함정"
@@ -420,9 +518,125 @@ class TrapPrepaid(Trap):
         self.aux = [("jv", tr.uid), ("acct", "선급비용")]
 
 
-ERROR_CLASSES = {"B-1": B1, "B-2": B2, "B-3": B3, "B-4": B4, "B-5": B5, "B-6": B6, "A-1": A1, "A-2": A2, "A-3": A3}
+class TrapService(Trap):
+    def finish(self, L, gen):
+        self.why = ("서비스업은 상품·제품 매출이 없고 원가가 외주용역비 같은 비용으로 바로 잡혀, 매출원가 대체 분개가 "
+                    "없는 것이 정상(판단기준표 B-7: 상품·제품 매출이 없으면 대상 아님)")
+        self.locs = [("acct", "외주용역비")]
+        self.aux = [("acct", "상품매출원가"), ("acct", "매출원가")]
+
+
+class TrapLoss(Trap):
+    def setup(self, gen):
+        gen.opt["loss"] = True
+        gen.opt["margin"] = -self.rng.uniform(0.07, 0.10)
+
+    def finish(self, L, gen):
+        self.why = (f"법인세비용차감전 손실({won(gen.pretax_amount)})이라 낼 법인세가 없어 법인세비용 0원이 정상"
+                    "(판단기준표 B-8: 세전이익이 있을 때만 해당)")
+        self.locs = [("acct", "법인세비용"), ("acct", "미지급법인세")]
+
+
+class TrapVat(Trap):
+    def finish(self, L, gen):
+        e = L.one("vat_h2")
+        self.why = ("12/31에 2기 부가세예수금·대급금을 상계해 차액을 미지급세금(또는 미수금)으로 정리함 → 기말 예수금·대급금 "
+                    "잔액 0원(1기분은 7월 확정신고 때 정리). 판단기준표 B-9 미해당")
+        self.locs = [("jv", e.uid)]
+        self.aux = [("acct", "부가세예수금"), ("acct", "부가세대급금"), ("acct", "미지급세금")]
+
+
+class TrapFx(Trap):
+    def setup(self, gen):
+        gen.opt["fx"] = True
+
+    def finish(self, L, gen):
+        e = L.one("fx_reval")
+        pl = next(l.account for l in e.lines if l.account != "외화예금")
+        self.why = (f"외화예금 USD {gen.fx_usd:,}을 기말 환율 {gen.fx_rate_end:,}원으로 환산해 {pl} {won(e.total())}을 "
+                    "기록함(판단기준표 B-10 미해당)")
+        self.locs = [("jv", e.uid)]
+        self.aux = [("acct", "외화예금"), ("acct", pl)]
+
+
+class TrapQuarterInterest(Trap):
+    judgement = True
+
+    def prepare(self, gen):
+        L = gen.L
+        for m in range(1, 13):
+            L.remove(L.one(f"interest_{m}"))
+        self.entries = []
+        for q in range(1, 5):
+            d = bizday(month_day(3 * q, 31), backward=True)
+            self.entries.append(gen.je(d, [("이자비용", gen.interest * 3)], [("보통예금", gen.interest * 3)], gen.bank,
+                                       f"{q}분기 차입금 이자({3 * q - 2}~{3 * q}월분)", tag=f"interest_q{q}"))
+
+    def finish(self, L, gen):
+        self.why = ("차입금 이자를 분기 말(3·6·9·12월)에 3개월분씩 내서 이자비용이 4개월에만 있지만, 12월 말까지 이자를 "
+                    "다 냈으므로 미지급비용이 없는 것이 정상. 판단기준표 B-2 ②+③에 걸려 '확인 필요'로 뜨는 것은 맞고, "
+                    "검토 단계에서 분기 지급임을 확인해 제외해야 하는 함정")
+        self.locs = [("acct", "이자비용")]
+        self.aux = [("acct", "미지급비용"), ("jv", self.entries[-1].uid)]
+
+
+class TrapRebuy(Trap):
+    def prepare(self, gen):
+        vendor = "(주)사무나라"
+        months = list(range(2, 12)) if self.month is None else [self.month]
+        self.rng.shuffle(months)
+        for m in months:
+            mondays = [date(YEAR, m, d) for d in range(1, 25) if date(YEAR, m, d).weekday() == 0]
+            self.rng.shuffle(mondays)
+            for d1 in mondays:
+                d2 = d1 + timedelta(days=4)
+                for _ in range(20):
+                    amt = int(round(self.rng.uniform(150_000, 600_000) / 100)) * 100
+                    keys = gen.bank_keys(vendor, "소모품비")(amt)
+                    if gen.is_free(d1, keys) and gen.is_free(d2, keys):
+                        gen.register(d1, keys)
+                        gen.register(d2, keys)
+                        self.e1 = gen.expense_bank(d1, "소모품비", amt, vendor, "복합기 토너 구입", unique=False,
+                                                   tag="trap_rebuy")
+                        self.e2 = gen.expense_bank(d2, "소모품비", amt, vendor, "포장 박스 구입", unique=False,
+                                                   tag="trap_rebuy")
+                        self.amt, self.month = amt, m
+                        return
+        raise ValueError("주중재구매 함정: 넣을 자리를 찾지 못했습니다(월 지정을 바꿔 보세요).")
+
+    def finish(self, L, gen):
+        self.why = (f"{ds(self.e1.date)}(월)과 {ds(self.e2.date)}(금)에 같은 거래처에서 같은 금액({won(self.amt)})으로 "
+                    "산 것은 맞지만 적요(품목)가 다른 별개 구매이고, 간격이 4일이라 판단기준표 A-1의 '3일 안'에도 해당하지 않음")
+        self.locs = [("jv", self.e1.uid), ("jv", self.e2.uid)]
+
+
+class TrapMidYearAsset(Trap):
+    def finish(self, L, gen):
+        e = L.one("asset_buy")
+        a = next(x for x in gen.assets if x["name"] == "업무용 노트북")
+        months = 12 - a["acq"].month + 1
+        self.why = (f"{ds(e.date)}에 산 노트북({won(a['cost'])})을 사용 개월 수({months}개월)만큼 월할 상각해 12/31 "
+                    "감가상각비에 포함함 → 정상(판단기준표 B-1 미해당)")
+        self.locs = [("jv", e.uid)]
+        self.aux = [("acct", "감가상각비"), ("acct", "비품")]
+
+
+class TrapAllowance(Trap):
+    def finish(self, L, gen):
+        add = L.one("allowance").total() if L.by_tag("allowance") else 0
+        self.why = (f"기초에 대손충당금 {won(gen.open_allow)}을 이미 설정해 두었고 기말에 부족분 {won(add)}만 추가함(보충법) "
+                    "→ 정상(판단기준표 B-4 미해당)")
+        self.locs = [("acct", "대손충당금")]
+        self.aux = [("acct", "대손상각비")]
+
+
+ERROR_CLASSES = {"B-1": B1, "B-2": B2, "B-3": B3, "B-4": B4, "B-5": B5, "B-6": B6, "B-7": B7, "B-8": B8,
+                 "B-9": B9, "B-10": B10, "A-1": A1, "A-2": A2, "A-3": A3}
 TRAP_CLASSES = {"DC형퇴직연금": TrapDC, "정기임차료": TrapRent, "차감계정잔액": TrapContra,
-                "소액수선비": TrapRepair, "가지급금기중정리": TrapSuspense, "선급보험료정상": TrapPrepaid}
+                "소액수선비": TrapRepair, "가지급금기중정리": TrapSuspense, "선급보험료정상": TrapPrepaid,
+                "서비스업매출원가없음": TrapService, "세전손실": TrapLoss, "부가세결산상계": TrapVat,
+                "외화기말환산": TrapFx, "분기이자": TrapQuarterInterest, "주중재구매": TrapRebuy,
+                "기중취득자산": TrapMidYearAsset, "대손충당금기설정": TrapAllowance}
 
 
 # ── 선택 ───────────────────────────────────────────────────
@@ -449,10 +663,12 @@ def _items(spec, allowed, label):
 def select(plan, seed):
     rng = random.Random(f"{seed}-select")
     pension = plan["퇴직연금"]
+    industry, detail = plan["업종"], plan["현실감"] == "상세"
     errs, n_err = _items(plan["오류"], ERROR_ORDER, "오류")
     traps, n_trap = _items(plan["함정"], TRAP_ORDER, "함정")
     if errs is None:
-        pool = [c for c in ERROR_ORDER if not (c == "B-5" and pension == "DC형")]
+        pool = [c for c in ERROR_ORDER if not (c == "B-5" and pension == "DC형")
+                and not allowed(c, industry, detail)]
         if n_err == "랜덤":
             # 5번에 1번꼴로 오류가 하나도 없는 깨끗한 장부(잘못 경보 시험용)
             n_err = 0 if rng.random() < 0.2 else rng.randint(1, len(pool))
@@ -460,10 +676,14 @@ def select(plan, seed):
             raise ValueError(f"오류는 최대 {len(pool)}개까지 심을 수 있습니다(같은 유형은 1개씩).")
         errs = [(c, None, None) for c in sorted(rng.sample(pool, n_err), key=ERROR_ORDER.index)]
     ecodes = {c for c, _, _ in errs}
+    for c, _, _ in errs:
+        if allowed(c, industry, detail):
+            raise ValueError(allowed(c, industry, detail))
     if pension == "DC형" and "B-5" in ecodes:
         raise ValueError("퇴직연금이 DC형이면 B-5(퇴직급여충당부채 미설정)를 오류로 심을 수 없습니다(DC형은 예외).")
     if traps is None:
-        pool = [t for t in TRAP_ORDER if not any((c, t) in CONFLICTS for c in ecodes)]
+        pool = [t for t in TRAP_ORDER if not any((c, t) in CONFLICTS for c in ecodes)
+                and not allowed(t, industry, detail)]
         if pension in ("DB형", "없음"):
             pool = [t for t in pool if t != "DC형퇴직연금"]
         if n_trap == "랜덤":
@@ -472,6 +692,8 @@ def select(plan, seed):
             raise ValueError(f"이 오류 조합에서는 함정을 최대 {len(pool)}개까지 넣을 수 있습니다.")
         traps = [(t, None, None) for t in sorted(rng.sample(pool, n_trap), key=TRAP_ORDER.index)]
     for t, _, _ in traps:
+        if allowed(t, industry, detail):
+            raise ValueError(allowed(t, industry, detail))
         for c in ecodes:
             if (c, t) in CONFLICTS:
                 raise ValueError(f"오류 {c}와 함정 '{t}'는 함께 넣을 수 없습니다(같은 계정을 정반대로 다룸).")

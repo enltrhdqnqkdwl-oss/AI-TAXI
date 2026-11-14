@@ -1,4 +1,4 @@
-"""판단기준표(클로브_결산오류판단기준_20261113_v2.0.xlsx)의 '판단 기준(데이터 조건)'을 코드로 옮긴 검사기.
+"""판단기준표(클로브_결산오류판단기준_20261114_v3.0.xlsx, 13개 기준)의 '판단 기준(데이터 조건)'을 코드로 옮긴 검사기.
 
 입력은 장부 파일에서 읽은 그대로의 자료(view)다.
   view = {"lines": [{date, jv, account, dr, cr, party, memo}, ...],
@@ -33,11 +33,22 @@ CFG = {
     "entertain_words": ["거래처", "접대", "선물", "고객"],
     "tangible_accounts": ["비품", "차량운반구", "기계장치", "건물", "구축물", "공구와기구"],  # B-1
     "depreciation_expense": "감가상각비",
+    "goods_sales": ["상품매출", "제품매출"],                          # B-7
+    "cogs_accounts": ["상품매출원가", "제품매출원가", "매출원가"],
+    "inventory_accounts": ["상품", "제품", "원재료", "재공품", "저장품"],
+    "tax_expense": "법인세비용",                                        # B-8
+    "tax_payable": "미지급법인세",
+    "vat_output": "부가세예수금",                                       # B-9
+    "vat_input": "부가세대급금",
+    "fx_keyword": "외화",                                               # B-10
+    "fx_gain_loss": ["외화환산이익", "외화환산손실"],
+    "uncollected_days": 180,                                           # B-4 ② (탐지 스킬과 같은 값)
 }
 
 VERDICT = {
     "B-1": "누락 의심", "B-2": "누락 의심", "B-3": "확인 필요", "B-4": "누락 의심", "B-5": "확인 필요",
     "B-6": "정리 필요", "A-1": "중복 의심", "A-2": "확인 필요", "A-3": "오류 의심",
+    "B-7": "누락 의심", "B-8": "확인 필요", "B-9": "누락 의심", "B-10": "확인 필요",
 }
 
 
@@ -110,7 +121,8 @@ def check_B2(c, H, X):
             why.append(f"② 차입금이 있는데 이자비용이 있는 달 {int_m}개월")
         why.append("③ 미지급비용 기말 잔액 0")
         locs = cond1 + (["이자비용"] if cond2 else []) + [CFG["accrued_account"]]
-        H.append(hit("B-2", locs, " / ".join(why)))
+        # 판단기준표 v3.0: ①+③ 누락 의심, ②+③ 확인 필요(분기·연 단위 이자 지급일 수 있음)
+        H.append(hit("B-2", locs, " / ".join(why), None if cond1 else "확인 필요"))
 
 
 def check_B3(c, H, X):
@@ -147,6 +159,19 @@ def check_B4(c, H, X):
         H.append(hit("B-4", ["대손충당금"] + [a for a in CFG["receivable_accounts"] if c.close(a) > 0]
                      + [CFG["bad_debt_expense"]],
                      f"① 외상매출금 등 {ar:,}원인데 대손충당금 0, 대손상각비 0"))
+    # ② 거래처별 매출채권 잔액이 있는데 기간 중 회수(대변) 기록이 없음
+    from datetime import date as _d
+    per = defaultdict(lambda: [0, 0, None])
+    for l in c.lines:
+        if l["account"] in CFG["receivable_accounts"] and l["party"]:
+            x = per[l["party"]]
+            x[0] += l["dr"]
+            x[1] += l["cr"]
+            x[2] = l["date"] if x[2] is None else min(x[2], l["date"])
+    for party, (d, cr, first) in sorted(per.items()):
+        if d - cr > 0 and cr == 0 and (_d(2026, 12, 31) - first).days >= CFG["uncollected_days"]:
+            H.append(hit("B-4", [f"거래처 {party}", party], f"② {party} 매출채권 {d:,}원, 기간 중 회수 없음",
+                         "확인 필요"))
 
 
 def check_B5(c, H, X):
@@ -238,7 +263,58 @@ def check_A3(c, H, X):
             H.append(hit("A-3", [a], f"② 부채 계정 {a} 기말 잔액 {close:,}원(차변 잔액)"))
 
 
-ALL = [check_B1, check_B2, check_B3, check_B4, check_B5, check_B6, check_A1, check_A2, check_A3]
+def check_B7(c, H, X):
+    goods = sum(-c.dr_total(a) for a in CFG["goods_sales"])          # 수익은 대변이 +
+    cogs = sum(c.dr_total(a) for a in CFG["cogs_accounts"])
+    if goods > 0 and cogs == 0:
+        inv = [a for a in CFG["inventory_accounts"] if a in c.bal]
+        name = next((a for a in CFG["cogs_accounts"] if a in c.bal), CFG["cogs_accounts"][0])
+        H.append(hit("B-7", [name] + inv, f"상품·제품 매출 {goods:,}원인데 매출원가 0원"))
+    elif goods <= 0 and cogs == 0:
+        X.append({"code": "B-7", "locations": ["외주용역비", "상품매출원가", "매출원가"],
+                  "reason": "기준 미해당: 상품·제품 매출이 없음(서비스업)"})
+
+
+def check_B8(c, H, X):
+    rev = sum(b["close"] for a, b in c.bal.items() if b["nature"] == "수익")
+    exp = sum(b["close"] for a, b in c.bal.items() if b["nature"] == "비용" and a != CFG["tax_expense"])
+    pretax = rev - exp
+    tax = c.dr_total(CFG["tax_expense"])
+    if pretax > 0 and tax == 0:
+        H.append(hit("B-8", [CFG["tax_expense"], CFG["tax_payable"]], f"법인세비용차감전이익 {pretax:,}원인데 법인세비용 0원"))
+    elif pretax <= 0 and tax == 0:
+        X.append({"code": "B-8", "locations": [CFG["tax_expense"], CFG["tax_payable"]],
+                  "reason": f"기준 미해당: 법인세비용차감전 손실({pretax:,}원)"})
+
+
+def check_B9(c, H, X):
+    o, i = CFG["vat_output"], CFG["vat_input"]
+    if o not in c.bal and i not in c.bal:
+        return
+    ob, ib = c.close(o), c.close(i)
+    oh2 = sum(l["cr"] for l in c.lines if l["account"] == o and l["date"].month >= 7)
+    ih2 = sum(l["dr"] for l in c.lines if l["account"] == i and l["date"].month >= 7)
+    if ob > oh2 + 1000 or ib > ih2 + 1000:
+        H.append(hit("B-9", [o, i], f"① 기말 잔액이 하반기 발생액보다 큼(예수금 {ob:,} / 7~12월 {oh2:,}, "
+                                    f"대급금 {ib:,} / 7~12월 {ih2:,})"))
+    elif ob > 0 and ib > 0:
+        H.append(hit("B-9", [o, i], f"② 예수금 {ob:,}·대급금 {ib:,}이 상계되지 않고 둘 다 남음", "정리 필요"))
+    else:
+        X.append({"code": "B-9", "locations": [o, i, "미지급세금"],
+                  "reason": f"기준 미해당: 기말 예수금 {ob:,}원·대급금 {ib:,}원(결산 때 상계됨)"})
+
+
+def check_B10(c, H, X):
+    fx = [a for a in c.bal if CFG["fx_keyword"] in a and a not in CFG["fx_gain_loss"] and c.close(a) != 0]
+    pl = sum(1 for l in c.lines if l["account"] in CFG["fx_gain_loss"])
+    if fx and pl == 0:
+        H.append(hit("B-10", fx + CFG["fx_gain_loss"], f"외화 계정({', '.join(fx)}) 잔액이 있는데 외화환산이익·손실 기록 없음"))
+    elif fx:
+        X.append({"code": "B-10", "locations": fx + CFG["fx_gain_loss"], "reason": "기준 미해당: 기말 외화환산 기록 있음"})
+
+
+ALL = [check_B1, check_B2, check_B3, check_B4, check_B5, check_B6, check_B7, check_B8, check_B9, check_B10,
+       check_A1, check_A2, check_A3]
 
 
 def run(view):

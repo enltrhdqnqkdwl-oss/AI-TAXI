@@ -42,42 +42,81 @@ def _save(wb, path):
 
 
 # ── 가상 장부 ───────────────────────────────────────────────
-def write_ledger(L, path):
-    wb = _new_wb()
-    ws = wb.create_sheet(F.COMPANY_SHEET)
-    _header(ws, ["항목", "내용"], [16, 70])
-    for key, label in F.COMPANY_FIELDS:
-        ws.append([label, L.company.get(key, "")])
+def _fmt(fmt):
+    return fmt or F.default_format()
 
-    ws = wb.create_sheet(F.JOURNAL_SHEET)
+
+def _table_head(ws, title, labels, widths):
+    """제목줄 변형이면 1행 제목, 2행 빈 줄, 3행 머리글. 아니면 1행 머리글."""
+    if title:
+        ws.append([title])
+        ws.cell(1, 1).font = Font(bold=True, size=12)
+        ws.append([])
+    ws.append(labels)
+    hr = ws.max_row
+    for i in range(1, len(labels) + 1):
+        c = ws.cell(row=hr, column=i)
+        c.font, c.fill = BOLD, HEAD_FILL
+        c.alignment = Alignment(horizontal="center", vertical="center")
+    ws.freeze_panes = f"A{hr + 1}"
+    for i, w in enumerate(widths, 1):
+        ws.column_dimensions[get_column_letter(i)].width = w
+
+
+def used_accounts(L):
+    used = {l.account for e in L.entries for l in e.lines}
+    cl = L.closing()
+    return [a for a in A.ORDER if a in used or L.opening.get(a, 0) or cl[a]], cl
+
+
+def write_ledger(L, path, fmt=None):
+    f = _fmt(fmt)
+    syn = f["synonyms"]
+    wb = _new_wb()
+    comp_name = L.company.get("name", "")
+    if not f["drop_company"]:
+        ws = wb.create_sheet(f["company_sheet"])
+        _table_head(ws, f"{f['company_sheet']} — {comp_name}" if f["title"] else None, ["항목", "내용"], [16, 70])
+        for key, label in F.COMPANY_FIELDS:
+            ws.append([label, L.company.get(key, "")])
+
+    ws = wb.create_sheet(f["journal_sheet"])
     widths = {"date": 12, "jv": 10, "account": 24, "dr": 15, "cr": 15, "party": 22, "memo": 40}
-    _header(ws, [lab for _, lab in F.JOURNAL_COLUMNS], [widths.get(k, 14) for k, _ in F.JOURNAL_COLUMNS])
+    cols = f["journal_cols"]
+    _table_head(ws, f"{f['journal_sheet']} ({L.company.get('period', '')}) {comp_name}" if f["title"] else None,
+                [lab for _, lab in cols], [widths.get(k, 14) for k, _ in cols])
+    di = [i for i, (k, _) in enumerate(cols, 1) if k == "date"]
+    mi = [i for i, (k, _) in enumerate(cols, 1) if k in ("dr", "cr")]
+    r = ws.max_row          # max_row는 부를 때마다 시트 전체를 세므로(느림) 줄 번호를 직접 센다
     for e in L.sorted_entries():
         for l in e.lines:
-            val = {"date": e.date, "jv": e.jv, "account": l.account, "dr": l.dr or None, "cr": l.cr or None,
-                   "party": l.party or None, "memo": l.memo or None}
-            ws.append([val[k] for k, _ in F.JOURNAL_COLUMNS])
-            r = ws.max_row
-            for i, (k, _) in enumerate(F.JOURNAL_COLUMNS, 1):
-                if k == "date":
-                    ws.cell(r, i).number_format = F.DATE_FORMAT
-                elif k in ("dr", "cr"):
-                    ws.cell(r, i).number_format = F.MONEY_FORMAT
+            val = {"date": e.date, "jv": e.jv, "account": syn.get(l.account, l.account), "dr": l.dr or None,
+                   "cr": l.cr or None, "party": l.party or None, "memo": l.memo or None}
+            ws.append([val[k] for k, _ in cols])
+            r += 1
+            for i in di:
+                ws.cell(r, i).number_format = F.DATE_FORMAT
+            for i in mi:
+                ws.cell(r, i).number_format = F.MONEY_FORMAT
 
-    ws = wb.create_sheet(F.BALANCE_SHEET)
-    _header(ws, [lab for _, lab in F.BALANCE_COLUMNS], [26, 10, 18, 18])
-    cl = L.closing()
-    for a in A.ORDER:
-        o, c = L.opening.get(a, 0), cl[a]
-        used = o != 0 or c != 0 or any(l.account == a for e in L.entries for l in e.lines)
-        if not used:
-            continue
-        val = {"account": a, "nature": A.nature(a), "open": o, "close": c}
-        ws.append([val[k] for k, _ in F.BALANCE_COLUMNS])
-        for i, (k, _) in enumerate(F.BALANCE_COLUMNS, 1):
+    ws = wb.create_sheet(f["balance_sheet"])
+    bcols = f["balance_cols"]
+    _table_head(ws, f"{f['balance_sheet']} — {comp_name}" if f["title"] else None,
+                [lab for _, lab in bcols], [26, 10, 18, 18])
+    accts, cl = used_accounts(L)
+    for a in accts:
+        val = {"account": syn.get(a, a), "nature": A.nature(a), "open": L.opening.get(a, 0), "close": cl[a]}
+        ws.append([val[k] for k, _ in bcols])
+        for i, (k, _) in enumerate(bcols, 1):
             if k in ("open", "close"):
                 ws.cell(ws.max_row, i).number_format = F.MONEY_FORMAT
     _save(wb, path)
+
+
+def company_info_json(L):
+    """회사 정보 시트를 뺀 변형일 때 장부 옆에 둘 회사 정보(탐지 스킬의 --company-info 형식)."""
+    c = L.company
+    return {"퇴직연금 유형": c.get("pension", ""), "대표이사": c.get("ceo", ""), "결산일": c.get("closing_date", "")}
 
 
 def _to_date(v):
@@ -88,44 +127,56 @@ def _to_date(v):
     return datetime.strptime(str(v)[:10], "%Y-%m-%d").date()
 
 
-def read_ledger(path):
-    """장부 파일을 양식 설정대로 읽어 검사용 자료(view)로 만든다."""
-    wb = load_workbook(path, data_only=True)
+def read_ledger(path, fmt=None):
+    """장부 파일을 (변형된) 양식대로 읽어 검사용 자료(view)로 만든다. 계정 이름은 안쪽 이름으로 되돌린다."""
+    f = _fmt(fmt)
+    back = {v: k for k, v in f["synonyms"].items()}
+    wb = load_workbook(path, data_only=True, read_only=True)
     comp = {}
-    lab2key = {lab: k for k, lab in F.COMPANY_FIELDS}
-    for row in wb[F.COMPANY_SHEET].iter_rows(min_row=2, values_only=True):
-        if row[0] in lab2key:
-            comp[lab2key[row[0]]] = row[1]
+    if not f["drop_company"]:
+        lab2key = {lab: k for k, lab in F.COMPANY_FIELDS}
+        for row in wb[f["company_sheet"]].iter_rows(values_only=True):
+            if row and row[0] in lab2key:
+                comp[lab2key[row[0]]] = row[1]
 
     def table(sheet, cols):
-        ws = wb[sheet]
-        head = [c.value for c in ws[1]]
+        rows = wb[sheet].iter_rows(values_only=True)
+        first = cols[0][1]
+        for row in rows:                      # 머리글 줄 찾기(제목줄 변형 대비)
+            if row and first in row:
+                head = list(row)
+                break
         idx = {k: head.index(lab) for k, lab in cols}
-        for row in ws.iter_rows(min_row=2, values_only=True):
-            if all(v is None for v in row):
+        for row in rows:
+            if row is None or all(v is None for v in row):
                 continue
             yield {k: row[i] for k, i in idx.items()}
 
     lines = []
-    for r in table(F.JOURNAL_SHEET, F.JOURNAL_COLUMNS):
-        lines.append({"date": _to_date(r["date"]), "jv": str(r["jv"]), "account": r["account"],
+    for r in table(f["journal_sheet"], f["journal_cols"]):
+        a = back.get(r["account"], r["account"])
+        lines.append({"date": _to_date(r["date"]), "jv": str(r["jv"]), "account": a,
                       "dr": int(r["dr"] or 0), "cr": int(r["cr"] or 0),
                       "party": r.get("party") or "", "memo": r.get("memo") or ""})
     bal = {}
-    for r in table(F.BALANCE_SHEET, F.BALANCE_COLUMNS):
-        bal[r["account"]] = {"nature": r["nature"], "open": int(r["open"] or 0), "close": int(r["close"] or 0)}
+    for r in table(f["balance_sheet"], f["balance_cols"]):
+        bal[back.get(r["account"], r["account"])] = {"nature": r["nature"], "open": int(r["open"] or 0),
+                                                     "close": int(r["close"] or 0)}
+    wb.close()
     return {"lines": lines, "balances": bal, "company": comp}
 
 
 def all_text(path):
-    wb = load_workbook(path)
+    wb = load_workbook(path, read_only=True)
     out = [ws.title for ws in wb]
+    hidden = [ws.title for ws in wb if ws.sheet_state != "visible"]
     for ws in wb:
         for row in ws.iter_rows(values_only=True):
             out += [str(v) for v in row if isinstance(v, str)]
     out += [str(wb.properties.title or ""), str(wb.properties.subject or ""), str(wb.properties.keywords or ""),
             str(wb.properties.description or "")]
-    return out, [ws.title for ws in wb if ws.sheet_state != "visible"]
+    wb.close()
+    return out, hidden
 
 
 def view_from_ledger(L):
@@ -134,9 +185,8 @@ def view_from_ledger(L):
         for l in e.lines:
             lines.append({"date": e.date, "jv": e.jv, "account": l.account, "dr": l.dr, "cr": l.cr,
                           "party": l.party, "memo": l.memo})
-    cl = L.closing()
-    bal = {a: {"nature": A.nature(a), "open": L.opening.get(a, 0), "close": cl[a]} for a in A.ORDER
-           if L.opening.get(a, 0) or cl[a] or any(x["account"] == a for x in lines)}
+    accts, cl = used_accounts(L)
+    bal = {a: {"nature": A.nature(a), "open": L.opening.get(a, 0), "close": cl[a]} for a in accts}
     return {"lines": lines, "balances": bal, "company": dict(L.company)}
 
 
@@ -167,10 +217,11 @@ def write_answer(path, errors, traps, verify_rows, cond_rows):
     ws.cell(ws.max_row + 2, 1, LOC_NOTE)
 
     ws = wb.create_sheet("심은 함정")
-    _header(ws, ["함정", "관련 번호", "내용"] + LOC_HEAD + ["왜 정상인가"],
-            [16, 9, 34] + [13] * N_LOC + [80])
+    _header(ws, ["함정", "관련 번호", "내용"] + LOC_HEAD + ["구분", "왜 정상인가"],
+            [16, 9, 34] + [13] * N_LOC + [22, 80])
     for t in traps:
-        ws.append([t["code"], t["related"], t["name"]] + _loc_cells(t) + [t["why"]])
+        kind = "사람 판단 함정('확인 필요'로 떠도 검토에서 제외해야 정상)" if t.get("judgement") else "기준에 안 걸리는 함정"
+        ws.append([t["code"], t["related"], t["name"]] + _loc_cells(t) + [kind, t["why"]])
 
     ws = wb.create_sheet("검증 결과")
     _header(ws, ["검증 항목", "결과", "내용"], [36, 8, 110])

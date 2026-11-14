@@ -70,12 +70,21 @@
     "prepaid_expenses": ["선급비용"],
     "suspense_payment": ["가지급금"],
     "suspense_receipt": ["가수금"],
-    "repair_expense": ["수선비"],
+    "repair_expense": ["수선비", "수선유지비"],
     "welfare_like": ["복리후생비", "회의비"],
+    "goods_sales": ["상품매출", "제품매출"],
+    "cogs": ["상품매출원가", "제품매출원가", "매출원가"],
+    "inventory": ["상품", "제품", "원재료", "재공품", "저장품"],
+    "income_tax_expense": ["법인세비용", "법인세등"],
+    "income_tax_payable": ["미지급법인세", "당기법인세부채"],
+    "vat_output": ["부가세예수금"],
+    "vat_input": ["부가세대급금"],
+    "fx_keyword": "외화",
+    "fx_gain_loss": ["외화환산이익", "외화환산손실"],
     "contra_keywords": ["누계액", "충당금", "현재가치할인차금"],
     "fuzzy_groups": ["tangible_assets", "prepaid_targets", "recurring_expenses", "receivables", "repair_expense", "welfare_like", "interest_expense", "suspense_payment", "suspense_receipt"],
     "fuzzy_exclude": ["퇴직", "충당", "누계액", "미지급", "선급", "선수", "보증금", "미수", "예수", "가지급금이자"],
-    "watch_keywords": ["임차료", "보험료", "감가상각", "충당", "선급비용", "미지급비용", "가지급", "가수금", "수선", "차입금", "급여", "매출채권", "외상매출", "받을어음", "이자비용", "복리후생", "회의비"]
+    "watch_keywords": ["임차료", "보험료", "감가상각", "충당", "선급비용", "미지급비용", "가지급", "가수금", "수선", "차입금", "급여", "매출채권", "외상매출", "받을어음", "이자비용", "복리후생", "회의비", "매출원가", "법인세", "부가세", "외화"]
   },
 
   "keywords": {

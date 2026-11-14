@@ -32,11 +32,25 @@ LAW = {
     "A-1": ("해당 없음", "이중 계상 시 과다 손금", "중복 전표 취소"),
     "A-2": ("일반기업회계기준 제10장 문단 10.14, 10.16", "법인세법 시행령 제31조 제3항 제1호 / 법인세법 제25조", "자산 계정 또는 기업업무추진비로 재분류"),
     "A-3": ("일반기업회계기준 제2장 문단 2.41~2.43(참고)", "해당 없음", "반대로 입력한 전표를 찾아 수정"),
+    "B-7": ("일반기업회계기준 제7장 문단 7.20(재고자산은 판매해 수익을 인식한 기간에 매출원가로 인식)",
+            "법인세법 시행령 제19조 제1호(판매한 상품·제품의 매입가액은 손비), 법인세법 제40조 제1항(귀속 사업연도)",
+            "(차) 상품매출원가 / (대) 상품 — 금액은 기말 재고 실사 후 확정"),
+    "B-8": ("일반기업회계기준 제22장 문단 22.7(미납 법인세부담액은 당기법인세부채), 22.46(당기법인세부담액은 법인세비용에 반영)",
+            "법인세법 제21조 제1호(법인세는 손금불산입 — 세무조정에서 가산)",
+            "(차) 법인세비용 / (대) 미지급법인세 — 금액은 세무조정 후 산출세액으로 확정"),
+    "B-9": ("일반기업회계기준 제2장 문단 2.42(법적 상계권리가 있고 순액 결제하면 상계 표시)",
+            "부가가치세법 제37조 제2항(납부세액 = 매출세액 - 매입세액), 제48조(예정신고), 제49조(확정신고: 과세기간 끝난 후 25일 이내)",
+            "(차) 부가세예수금 / (대) 부가세대급금, 미지급세금(또는 미수금) — 신고서 금액과 대조"),
+    "B-10": ("일반기업회계기준 제23장 문단 23.9(화폐성 외화항목은 마감환율로 환산), 23.10(외환차이는 당기손익)",
+             "법인세법 시행령 제76조 제2항(일반 법인은 취득일 환율 또는 기말 환율 중 신고한 방법으로 평가 — 회계와 세무가 다를 수 있음)",
+             "(차) 외화 계정 / (대) 외화환산이익 또는 (차) 외화환산손실 / (대) 외화 계정 — 기말 매매기준율로 금액 확정"),
 }
 NAME = {
     "B-1": "감가상각비 미계상", "B-2": "미지급비용 미계상", "B-3": "선급비용 기간귀속 오류",
     "B-4": "대손충당금 미설정", "B-5": "퇴직급여충당부채 미설정", "B-6": "가지급금·가수금 미정리",
     "A-1": "중복 입력", "A-2": "계정과목 분류 오류", "A-3": "비정상 잔액",
+    "B-7": "재고자산·매출원가 대체 누락", "B-8": "법인세비용 미계상",
+    "B-9": "부가세예수금·대급금 미정리", "B-10": "외화환산 누락",
 }
 
 
@@ -183,7 +197,7 @@ def run(ledger, cfg, company_info=None):
         if isinstance(v, list) and k not in ("contra_keywords", "watch_keywords"):
             listed.update(v)
     all_acc = set(mv.index) | set(nature)
-    odd = sorted(a for a in all_acc if a not in listed and not is_contra(a)
+    odd = sorted(a for a in all_acc if a not in listed and not is_contra(a) and A["fx_keyword"] not in a
                  and any(w in a for w in A["watch_keywords"]))
     if odd:
         notes.append("점검 목록에 없지만 점검 대상과 비슷한 이름의 계정: " + ", ".join(odd)
@@ -244,10 +258,13 @@ def run(ledger, cfg, company_info=None):
             avg = rows[rows["date"].dt.month <= 11]["debit"].sum() / early
             tail = ", 미지급비용 0원" if accrued == 0 else " (미지급비용 잔액 정보 없음)"
             add("B-2", "누락 의심", acc, f"1~11월 중 {early}개월 발생, 12월 없음{tail} (월평균 {avg:,.0f}원)", avg)
+    flagged_b2 = {f["위치"] for f in findings if f["기준"] == "B-2"}
     if has_bal and bal(A["borrowings"]) > 0 and accrued == 0:
         rows = j[j["account"].isin(A["interest_expense"]) & (j["debit"] > 0)]
-        n = len(set(rows["date"].dt.month))
-        if n < 12:
+        months = set(rows["date"].dt.month)
+        n = len(months)
+        # 12월에 이자를 냈으면(분기·월 지급 모두) 미지급 이자가 없다. 같은 계정을 ①에서 이미 지적했으면 중복으로 보지 않는다.
+        if n < 12 and 12 not in months and not (set(A["interest_expense"]) & flagged_b2):
             add("B-2", "확인 필요", "이자비용",
                 f"차입금 기말 {bal(A['borrowings']):,.0f}원, 이자비용 발생 {n}개월, 미지급비용 0원 (분기·연 단위 지급인지 확인)")
 
@@ -336,6 +353,77 @@ def run(ledger, cfg, company_info=None):
         basis = "기말 잔액" if has_bal else "당기 증감(기초 잔액 정보 없음)"
         add("B-6", "세무 리스크 경고" if rp else "정리 필요", acc,
             f"{basis} {amt:,.0f}원" + (" / 상대방·적요에 특수관계인 표현 있음" if rp else ""), amt)
+
+    # B-7 재고자산·매출원가 대체 누락: 상품·제품 매출이 있는데 매출원가가 0원
+    goods_rev = sum(credit_sum.get(a, 0) - debit_sum.get(a, 0) for a in A["goods_sales"])
+    if goods_rev > 0:
+        cogs_amt = dsum(A["cogs"])
+        if cogs_amt == 0:
+            inv = [a for a in A["inventory"] if a in all_acc]
+            inv_out = sum(credit_sum.get(a, 0) for a in inv)
+            # 매출 종류에 맞는 매출원가 계정: 제품매출이 있으면 제품매출원가, 아니면 상품매출원가
+            existing = next((a for a in A["cogs"] if a in all_acc), None)
+            product = credit_sum.get("제품매출", 0) > credit_sum.get("상품매출", 0)
+            cogs_name = existing or ("제품매출원가" if product else "상품매출원가")
+            ev = f"상품·제품 매출 {goods_rev:,.0f}원인데 매출원가 0원"
+            if inv:
+                ev += f", 재고자산({', '.join(inv)}) 당기 출고(대변) {inv_out:,.0f}원"
+            add("B-7", "누락 의심", ", ".join([cogs_name] + inv), ev, goods_rev)
+
+    # B-8 법인세비용 미계상: 법인세비용차감전이익이 있는데 법인세비용 0원
+    if has_bal:
+        rev = sum(credit_sum.get(a, 0) - debit_sum.get(a, 0) for a, n in nature.items() if n == "수익")
+        exp = sum(debit_sum.get(a, 0) - credit_sum.get(a, 0) for a, n in nature.items()
+                  if n == "비용" and a not in A["income_tax_expense"])
+        pretax = rev - exp
+        tax_amt = dsum(A["income_tax_expense"])
+        if pretax > 0 and tax_amt == 0:
+            payable = [a for a in A["income_tax_payable"] if a in all_acc]
+            add("B-8", "확인 필요", ", ".join([A["income_tax_expense"][0]] + (payable or [A["income_tax_payable"][0]])),
+                f"법인세비용차감전이익 {pretax:,.0f}원인데 법인세비용 0원 (이월결손금·세액감면으로 낼 세금이 없는지 확인)", pretax)
+    else:
+        skipped.append({"기준": "B-8", "이유": "계정 성격(수익·비용) 정보가 없어 법인세비용차감전이익을 계산하지 못함"})
+
+    # B-9 부가세예수금·대급금 미정리
+    #  ① 기말에 예수금·대급금이 상계되지 않고 둘 다 남음 → 정리 필요
+    #  ② 기말 잔액이 하반기(7~12월) 발생분보다 큼 → 상반기 이전 신고분 정리 누락 의심
+    out_acc = [a for a in A["vat_output"] if a in all_acc]
+    in_acc = [a for a in A["vat_input"] if a in all_acc]
+    if out_acc or in_acc:
+        if has_bal:
+            out_bal, in_bal = bal(out_acc), bal(in_acc)
+        else:
+            out_bal = sum(credit_sum.get(a, 0) - debit_sum.get(a, 0) for a in out_acc)
+            in_bal = sum(debit_sum.get(a, 0) - credit_sum.get(a, 0) for a in in_acc)
+        h2 = j["date"].dt.month >= 7
+        out_h2 = j[h2 & j["account"].isin(out_acc)]["credit"].sum()
+        in_h2 = j[h2 & j["account"].isin(in_acc)]["debit"].sum()
+        where = ", ".join(out_acc + in_acc)
+        # 하반기 발생분을 '의미 있게'(10% 넘게) 넘을 때만 상반기분 미정리로 본다.
+        # 중복 전표 같은 작은 잔여 금액 때문에 판정이 바뀌지 않게 하기 위함.
+        tol_o, tol_i = max(1000, out_h2 * 0.1), max(1000, in_h2 * 0.1)
+        if out_bal > out_h2 + tol_o or in_bal > in_h2 + tol_i:
+            parts = []
+            if out_bal > out_h2 + tol_o:
+                parts.append(f"부가세예수금 기말 {out_bal:,.0f}원 > 7~12월 발생 {out_h2:,.0f}원")
+            if in_bal > in_h2 + tol_i:
+                parts.append(f"부가세대급금 기말 {in_bal:,.0f}원 > 7~12월 발생 {in_h2:,.0f}원")
+            add("B-9", "누락 의심", where, ", ".join(parts) + " (상반기 이전 신고·납부분이 정리되지 않음)",
+                max(out_bal, in_bal))
+        elif out_bal > 0.5 and in_bal > 0.5:
+            add("B-9", "정리 필요", where,
+                f"기말 부가세예수금 {out_bal:,.0f}원과 부가세대급금 {in_bal:,.0f}원이 상계되지 않고 남아 있음",
+                abs(out_bal - in_bal))
+
+    # B-10 외화환산 누락: 외화 계정 잔액이 있는데 외화환산손익 기록이 없음
+    fx_accts = sorted(a for a in all_acc if A["fx_keyword"] in a and a not in A["fx_gain_loss"])
+    if fx_accts:
+        fx_bal = {a: (closing.get(a, 0) if has_bal else debit_sum.get(a, 0) - credit_sum.get(a, 0)) for a in fx_accts}
+        live = [a for a, v in fx_bal.items() if abs(v) > 0.5]
+        fx_pl = sum(debit_sum.get(a, 0) + credit_sum.get(a, 0) for a in A["fx_gain_loss"])
+        if live and fx_pl == 0:
+            add("B-10", "확인 필요", ", ".join(live + A["fx_gain_loss"]),
+                "외화 계정(" + ", ".join(f"{a} {fx_bal[a]:,.0f}원" for a in live) + ") 잔액이 있는데 외화환산이익·손실 기록 없음")
 
     # A-1 중복 입력
     # 판단기준표 A-1 예외(매월 같은 금액인 정기 거래)를 코드로 반영:

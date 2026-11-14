@@ -1,0 +1,43 @@
+{
+  "sheets": {
+    "journal": "전표",
+    "balances": "계정별 잔액"
+  },
+  "journal_columns": {
+    "date": "일자",
+    "voucher": "번호",
+    "account": "계정과목명",
+    "debit": "차변금액",
+    "credit": "대변금액",
+    "partner": "거래처명",
+    "memo": "내용"
+  },
+  "balance_columns": {
+    "account": "계정과목",
+    "nature": "계정 성격",
+    "opening": "기초잔액",
+    "closing": "잔액"
+  },
+  "header_rows": {
+    "journal": 0,
+    "balances": 0
+  },
+  "근거": {
+    "시트:journal": "일치",
+    "시트:balances": "일치",
+    "journal:date": "일치",
+    "journal:voucher": "일치",
+    "journal:account": "일치",
+    "journal:debit": "일치",
+    "journal:credit": "일치",
+    "journal:partner": "일치",
+    "journal:memo": "일치",
+    "balances:account": "일치",
+    "balances:nature": "일치",
+    "balances:opening": "일치",
+    "balances:closing": "일치"
+  },
+  "찾지 못함": [
+    "시트:company"
+  ]
+}

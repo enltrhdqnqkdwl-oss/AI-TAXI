@@ -1,0 +1,43 @@
+{
+  "sheets": {
+    "journal": "분개장",
+    "balances": "합계잔액시산표",
+    "company": "회사개요"
+  },
+  "journal_columns": {
+    "date": "전표일자",
+    "voucher": "전표No",
+    "account": "계정과목",
+    "debit": "차변금액",
+    "credit": "대변금액",
+    "partner": "거래처",
+    "memo": "내용"
+  },
+  "balance_columns": {
+    "account": "계정과목명",
+    "nature": "계정 성격",
+    "opening": "전기이월",
+    "closing": "기말 잔액"
+  },
+  "header_rows": {
+    "journal": 2,
+    "balances": 2
+  },
+  "근거": {
+    "시트:journal": "일치",
+    "시트:balances": "일치",
+    "시트:company": "일치",
+    "journal:date": "일치",
+    "journal:voucher": "일치",
+    "journal:account": "일치",
+    "journal:debit": "일치",
+    "journal:credit": "일치",
+    "journal:partner": "일치",
+    "journal:memo": "일치",
+    "balances:account": "비슷함",
+    "balances:nature": "일치",
+    "balances:opening": "일치",
+    "balances:closing": "일치"
+  },
+  "찾지 못함": []
+}

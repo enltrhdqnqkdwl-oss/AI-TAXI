@@ -47,12 +47,80 @@ DATE_FORMAT = "yyyy-mm-dd"
 MONEY_FORMAT = "#,##0"
 
 # ── 파일명 규칙: [거래처]_[업무명]_[YYYYMMDD]_vX.Y.xlsx ─────────
+# 정답이 들어 있는 파일은 모두 이름에 '정답'을 넣고 _정답지 폴더에 따로 둔다.
+# (탐지 스킬 훅은 경로에 '정답지'가 있으면 열람을 막는다 → 폴더 이름으로 한 번 더 막힌다)
 CLIENT = "클로브"
 TASK_LEDGER = "예시장부"
+TASK_COMPANY = "예시장부회사정보"      # 회사 정보 시트를 뺀 변형일 때 장부 옆에 두는 JSON(정답 아님)
 TASK_ANSWER = "예시장부정답지"
-TASK_SCORE = "예시장부채점표"
-TASK_PLAN = "예시장부설계서"   # 설계서(JSON)도 같은 규칙으로 저장
+TASK_SCORE = "예시장부정답채점표"
+TASK_PLAN = "예시장부정답설계서"
+TASK_GRADE = "예시장부정답채점결과"
+LEDGER_DIR = "장부"
+ANSWER_DIR = "_정답지"
 
 
 def file_name(task, yyyymmdd, version, ext="xlsx"):
     return f"{CLIENT}_{task}_{yyyymmdd}_{version}.{ext}"
+
+
+# ── 처음 보는 형식 시험용 변형 ─────────────────────────────────
+# 설계서 "형식변형": ["시트이름", "열이름", "제목줄", "계정동의어", "회사정보빼기"] 또는 "랜덤"
+VARIANT_KINDS = ["시트이름", "열이름", "제목줄", "계정동의어", "회사정보빼기"]
+SHEET_ALT = {"journal": ["분개장", "일반전표", "전표내역"], "balance": ["합계잔액시산표", "잔액시산표"],
+             "company": ["기본정보", "회사개요"]}
+JOURNAL_COL_ALT = {"date": ["전표일자", "거래일자"], "jv": ["전표No", "번호"], "account": ["계정명", "계정과목명"],
+                   "dr": ["차변금액"], "cr": ["대변금액"], "party": ["거래처명"], "memo": ["적요내용", "내용"]}
+BALANCE_COL_ALT = {"account": ["계정명", "계정과목명"], "nature": ["계정구분", "구분"],
+                   "open": ["전기이월", "기초잔액"], "close": ["기말잔액", "잔액"]}
+# 계정 동의어: 안쪽 이름 → 장부에 쓸 이름. 묶음으로 함께 바뀐다(비품과 그 누계액 등).
+ACCOUNT_SYNONYMS = [
+    {"임차료": "지급임차료"},
+    {"보험료": "화재보험료"},
+    {"비품": "집기비품", "감가상각누계액(비품)": "감가상각누계액(집기비품)"},
+    {"차량운반구": "차량", "감가상각누계액(차량운반구)": "감가상각누계액(차량)"},
+    {"급여": "직원급여"},
+    {"외상매출금": "매출채권"},
+    {"외상매입금": "매입채무"},
+    {"소모품비": "사무용품비"},
+    {"수선비": "수선유지비"},
+    {"기업업무추진비": "접대비"},
+]
+
+
+def default_format():
+    return {"kinds": [], "company_sheet": COMPANY_SHEET, "journal_sheet": JOURNAL_SHEET,
+            "balance_sheet": BALANCE_SHEET, "journal_cols": list(JOURNAL_COLUMNS),
+            "balance_cols": list(BALANCE_COLUMNS), "title": False, "drop_company": False, "synonyms": {}}
+
+
+def make_format(kinds, rng):
+    """변형 종류 목록으로 실제 양식(시트·열·계정 이름)을 정한다. 같은 rng → 같은 양식."""
+    if kinds == "랜덤":
+        kinds = sorted(rng.sample(VARIANT_KINDS, rng.randint(2, 4)), key=VARIANT_KINDS.index)
+    kinds = list(kinds or [])
+    bad = [k for k in kinds if k not in VARIANT_KINDS]
+    if bad:
+        raise ValueError(f"형식변형은 {', '.join(VARIANT_KINDS)} 중에서 고르세요: {bad}")
+    f = default_format()
+    f["kinds"] = kinds
+    if "시트이름" in kinds:
+        f["journal_sheet"] = rng.choice(SHEET_ALT["journal"])
+        f["balance_sheet"] = rng.choice(SHEET_ALT["balance"])
+        f["company_sheet"] = rng.choice(SHEET_ALT["company"])
+    if "열이름" in kinds:
+        f["journal_cols"] = [(k, rng.choice(JOURNAL_COL_ALT[k]) if rng.random() < 0.8 else lab)
+                             for k, lab in JOURNAL_COLUMNS]
+        f["balance_cols"] = [(k, rng.choice(BALANCE_COL_ALT[k]) if rng.random() < 0.8 else lab)
+                             for k, lab in BALANCE_COLUMNS]
+    f["title"] = "제목줄" in kinds
+    f["drop_company"] = "회사정보빼기" in kinds
+    if "계정동의어" in kinds:
+        for g in rng.sample(ACCOUNT_SYNONYMS, rng.randint(4, 6)):
+            f["synonyms"].update(g)
+    return f
+
+
+def shown(acct, fmt):
+    """안쪽 계정 이름 → 장부에 보이는 이름."""
+    return (fmt or {}).get("synonyms", {}).get(acct, acct)
