@@ -1,0 +1,24 @@
+{
+  "_설명": "심사 시스템 설정. main 브랜치에서만 고친다(심사 버전 올릴 때). 개발 브랜치에서 고치면 심사가 '무효'로 기록된다.",
+  "members": [
+    {"id": "enltrhdqnqkdwl-oss", "branch": "best/enltrhdqnqkdwl-oss", "os": "mac"},
+    {"id": "ehcho07", "branch": "best/ehcho07", "os": "windows"}
+  ],
+  "main_branch": "main",
+  "skill_dir": ".claude/skills/closing-gap-check",
+  "judge_files": ["eval", ".claude/agents/judge-detection.md", ".claude/agents/judge-evidence.md",
+                  ".claude/agents/judge-report.md", ".claude/agents/judge-engineering.md",
+                  ".claude/commands/judge.md", ".claude/hooks/guard.py"],
+  "upgrade_rule": {"threshold_100": 95, "consecutive_runs": 3,
+                   "설명": "같은 심사 버전에서 챔피언(main) 스킬이 연속 3회 환산 95점(190/200) 이상이면 심사 기준을 올린다."},
+  "exam": {
+    "coverage_sets": 4,
+    "format_sets": [["시트이름", "열이름", "제목줄"], ["계정동의어", "회사정보빼기", "열이름"]],
+    "format_errors": 5,
+    "clean_industries": ["서비스업", "도소매업"],
+    "dc_extra_errors": 2,
+    "big": {"직원수": 300, "연매출": 50000000000, "오류": 6},
+    "timeouts_sec": {"generate": 900, "check": 300}
+  },
+  "limits": {"big_seconds": 30, "normal_median_seconds": 10}
+}

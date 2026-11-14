@@ -15,6 +15,9 @@ __pycache__/
 .venv/
 venv/
 
+# 심사 작업 폴더(시험지·정답지·중간 결과). 점수표는 scores/에 따로 남는다
+**/eval/_runs/
+
 # 개인별 Claude Code 설정 (공유용 settings.json은 올림)
 .claude/settings.local.json
 **/.claude/settings.local.json
