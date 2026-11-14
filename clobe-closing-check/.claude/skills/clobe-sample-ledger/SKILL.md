@@ -97,7 +97,7 @@ python "<이 스킬 폴더>/scripts/grade.py" --sets "<프로젝트>/예시장�
 - `scripts/make_ledger.py` 실행 진입점(생성 → 검증 → 저장, 여러 장·coverage)
 - `scripts/generator.py` 정상 장부 생성(1년치 거래, 결산 분개, 부가세 정리, 법인세, 외화, 기초 잔액)
 - `scripts/plants.py` 오류 13종·함정 14종 정의와 고르기
-- `scripts/checks.py` 판단기준표 v3.0 13개 기준을 코드로 옮긴 검사기
+- `scripts/checks.py` 판단기준표 v3.1 13개 기준을 코드로 옮긴 검사기
 - `scripts/excel_io.py` 엑셀 쓰기·읽기(형식 변형 포함), 정답지·엑셀 채점표
 - `scripts/grade.py` 탐지 결과 자동 채점
 - `references/catalog.md` 오류·함정 목록, 방식·월, 함께 못 넣는 조합

@@ -1,4 +1,4 @@
-"""판단기준표(클로브_결산오류판단기준_20261114_v3.0.xlsx, 13개 기준)의 '판단 기준(데이터 조건)'을 코드로 옮긴 검사기.
+"""판단기준표(클로브_결산오류판단기준_20261114_v3.1.xlsx, 13개 기준)의 '판단 기준(데이터 조건)'을 코드로 옮긴 검사기.
 
 입력은 장부 파일에서 읽은 그대로의 자료(view)다.
   view = {"lines": [{date, jv, account, dr, cr, party, memo}, ...],
@@ -183,9 +183,13 @@ def check_B5(c, H, X):
     dc = "DC" in str(c.company.get("pension", ""))
     locs = [prov, CFG["retire_expense"]]
     if dc:
-        X.append({"code": "B-5", "locations": locs,
-                  "reason": f"예외 조건 해당: 퇴직연금 유형이 확정기여형(DC)"
-                            f" (①조건 {'해당' if cond1 else '미해당'}: 퇴직급여 {ret:,}원)"})
+        # v3.1: DC형 예외는 '충당부채 미인식'에만 적용. 기여금(퇴직급여)이 0원이면 ③으로 지적(문단 21.6)
+        if cond1:
+            H.append(hit("B-5", [CFG["retire_expense"]],
+                         f"③ 퇴직연금 DC형, 급여 {sal:,}원 지급, 퇴직급여(기여금) 0원"))
+        else:
+            X.append({"code": "B-5", "locations": locs,
+                      "reason": f"예외 조건 해당: 퇴직연금 유형이 확정기여형(DC), 퇴직급여(기여금) {ret:,}원 계상"})
         return
     if cond1 and cond2:
         H.append(hit("B-5", locs, f"① 급여 {sal:,}원 지급, 퇴직급여 0원 / ② 퇴직급여충당부채 기말=기초({c.close(prov):,})"))

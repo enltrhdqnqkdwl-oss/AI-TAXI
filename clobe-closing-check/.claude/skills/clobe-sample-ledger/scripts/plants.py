@@ -1,4 +1,4 @@
-"""심을 오류(13종)와 함정(14종) 목록. 판단기준표 v3.0 기준.
+"""심을 오류(13종)와 함정(14종) 목록. 판단기준표 v3.1 기준(B-5 DC형 방식 추가).
 
 각 항목은 세 단계로 움직인다.
   setup(gen)    : 장부를 만들기 전 조건 설정(예: 기초 대손충당금 0, 외화예금 만들기)
@@ -46,7 +46,9 @@ CONFLICTS = {("B-5", "DC형퇴직연금"), ("B-6", "가지급금기중정리"), 
              ("B-1", "기중취득자산"), ("B-4", "대손충당금기설정")}
 
 VARIANTS = {"B-2": ["급여", "이자비용"], "B-6": ["가지급금", "가수금"], "A-2": ["수선비", "복리후생비"],
-            "B-9": ["1기정리", "기말상계"]}
+            "B-9": ["1기정리", "기말상계"],
+            # B-5: 충당부채 = DB형·없음 회사의 12/31 충당부채 설정 누락 / DC부담금 = DC형 회사의 1년치 부담금(퇴직급여) 누락
+            "B-5": ["충당부채", "DC부담금"]}
 
 
 def allowed(code, industry, detail):
@@ -200,6 +202,16 @@ class B4(Plant):
 
 class B5(Plant):
     def inject(self, L, gen):
+        if self.variant == "DC부담금":
+            es = [e for e in L.entries if e.tag == "dc_contrib"]
+            total = sum(e.total() for e in es)
+            self.how = (f"DC형 퇴직연금 회사인데 1년치 부담금 {len(es)}건({won(total)})을 퇴직급여 비용으로 잡지 않음 "
+                        f"→ 급여는 있는데 퇴직급여 0원 (DC형도 기여금은 비용: 일반기업회계기준 21.6)")
+            self.correct = f"매월 (차) 퇴직급여 / (대) 보통예금 — 연 {won(total)} (미납분은 (대) 미지급비용, 21.7)"
+            self.locs = [("acct", "퇴직급여")]
+            for e in es:
+                self.remove(L, e)
+            return
         e = L.one("retire_accrual")
         self.how = (f"직원 {len(gen.employees)}명에게 급여를 지급했는데 12/31 퇴직급여충당부채 설정({won(e.total())})을 "
                     f"하지 않음 → 퇴직급여 0원, 퇴직급여충당부채 기말=기초 (퇴직연금 유형: {gen.p['pension']})")
@@ -667,8 +679,7 @@ def select(plan, seed):
     errs, n_err = _items(plan["오류"], ERROR_ORDER, "오류")
     traps, n_trap = _items(plan["함정"], TRAP_ORDER, "함정")
     if errs is None:
-        pool = [c for c in ERROR_ORDER if not (c == "B-5" and pension == "DC형")
-                and not allowed(c, industry, detail)]
+        pool = [c for c in ERROR_ORDER if not allowed(c, industry, detail)]
         if n_err == "랜덤":
             # 5번에 1번꼴로 오류가 하나도 없는 깨끗한 장부(잘못 경보 시험용)
             n_err = 0 if rng.random() < 0.2 else rng.randint(1, len(pool))
@@ -679,8 +690,20 @@ def select(plan, seed):
     for c, _, _ in errs:
         if allowed(c, industry, detail):
             raise ValueError(allowed(c, industry, detail))
-    if pension == "DC형" and "B-5" in ecodes:
-        raise ValueError("퇴직연금이 DC형이면 B-5(퇴직급여충당부채 미설정)를 오류로 심을 수 없습니다(DC형은 예외).")
+    # B-5 방식은 퇴직연금 유형과 맞아야 한다: 충당부채 ↔ DB형·없음, DC부담금 ↔ DC형
+    for k, (c, v, m) in enumerate(errs):
+        if c != "B-5":
+            continue
+        if v is None:
+            # 퇴직연금 '자동'이면 예전처럼 충당부채 방식(고정시험지가 같은 시드로 같은 장부를 만들도록 난수를 쓰지 않음)
+            v = "DC부담금" if pension == "DC형" else "충당부채"
+        if v == "DC부담금":
+            if pension in ("DB형", "없음"):
+                raise ValueError(f"B-5 방식 'DC부담금'은 퇴직연금이 DC형이어야 합니다(지정값: {pension}).")
+            pension = "DC형"
+        elif pension == "DC형":
+            raise ValueError("퇴직연금이 DC형이면 B-5는 방식 'DC부담금'만 심을 수 있습니다(DC형은 충당부채를 잡지 않음).")
+        errs[k] = (c, v, m)
     if traps is None:
         pool = [t for t in TRAP_ORDER if not any((c, t) in CONFLICTS for c in ecodes)
                 and not allowed(t, industry, detail)]
@@ -702,7 +725,7 @@ def select(plan, seed):
         if pension in ("DB형", "없음"):
             raise ValueError(f"함정 'DC형퇴직연금'은 퇴직연금 유형이 DC형이어야 합니다(지정값: {pension}).")
         pension = "DC형"
-    elif pension == "DC형":
+    elif pension == "DC형" and "B-5" not in ecodes:
         traps.append(("DC형퇴직연금", None, None))   # DC형 회사는 그 자체가 B-5 함정이므로 정답지에 적는다
     elif pension == "자동":
         pension = rng.choice(["DB형", "없음"])

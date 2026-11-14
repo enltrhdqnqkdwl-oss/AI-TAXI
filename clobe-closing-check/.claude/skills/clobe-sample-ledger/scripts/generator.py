@@ -215,7 +215,8 @@ class Generator:
                         [("보통예금", W + pension_co + health_co)], "", f"{prev} 원천세·4대보험 납부")
             if self.p["pension"] == "DC형":
                 c = r(G / 12, 10)
-                self.je(d, [("퇴직급여", c)], [("보통예금", c)], self.bank + " 퇴직연금", f"{m}월 DC형 퇴직연금 부담금")
+                self.je(d, [("퇴직급여", c)], [("보통예금", c)], self.bank + " 퇴직연금", f"{m}월 DC형 퇴직연금 부담금",
+                        tag="dc_contrib")
 
     def _fixed_costs(self):
         rng = self.rng

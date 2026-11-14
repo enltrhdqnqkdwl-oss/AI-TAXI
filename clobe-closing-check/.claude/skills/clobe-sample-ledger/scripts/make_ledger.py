@@ -350,8 +350,6 @@ def coverage_plans(raw, count, rng):
             r["현실감"] = "상세"
         if "B-9" in mine:
             r["현실감"] = "상세"
-        if "B-5" in mine and r.get("퇴직연금") == "DC형":
-            r["퇴직연금"] = "자동"
         if r.get("업종") == "서비스업" or r.get("현실감") == "단순":
             mine = [c for c in mine if not P.allowed(c, r.get("업종"), r.get("현실감", "상세") == "상세")]
         r["오류"] = sorted(set(mine), key=P.ERROR_ORDER.index)

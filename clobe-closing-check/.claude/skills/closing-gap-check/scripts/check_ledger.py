@@ -27,7 +27,7 @@ LAW = {
     "B-2": ("재무회계개념체계(발생기준) - 원문 미확인", "법인세법 제40조 제1항", "(차) 해당 비용 / (대) 미지급비용"),
     "B-3": ("재무회계개념체계(발생기준) - 원문 미확인", "법인세법 제40조 제1항", "(차) 선급비용 / (대) 해당 비용(미경과분)"),
     "B-4": ("일반기업회계기준 제6장 문단 6.17의2", "법인세법 제34조 제1항(결산조정)", "(차) 대손상각비 / (대) 대손충당금"),
-    "B-5": ("일반기업회계기준 제21장 문단 21.8 (DC형 예외 21.6, 21.7)", "법인세법 제33조 제1항(결산조정)", "(차) 퇴직급여 / (대) 퇴직급여충당부채"),
+    "B-5": ("일반기업회계기준 제21장 문단 21.8 (DC형은 충당부채 대신 기여금을 비용: 21.6, 21.7)", "법인세법 제33조 제1항(결산조정)", "(차) 퇴직급여 / (대) 퇴직급여충당부채"),
     "B-6": ("현행 일반기업회계기준 직접 규정 확인 안 됨", "법인세법 제28조 제1항 제4호 나목, 제52조, 시행령 제88조 제1항 제6호, 제89조 제3항", "실제 내용(대여금·선급금·미지급금 등) 계정으로 대체"),
     "A-1": ("해당 없음", "이중 계상 시 과다 손금", "중복 전표 취소"),
     "A-2": ("일반기업회계기준 제10장 문단 10.14, 10.16", "법인세법 시행령 제31조 제3항 제1호 / 법인세법 제25조", "자산 계정 또는 기업업무추진비로 재분류"),
@@ -209,8 +209,8 @@ def run(ledger, cfg, company_info=None):
     def dsum(names):
         return sum(debit_sum.get(n, 0) for n in names)
 
-    def add(code, verdict, where, evidence, amount=None):
-        acc, tax, fix = LAW[code]
+    def add(code, verdict, where, evidence, amount=None, law=None):
+        acc, tax, fix = law or LAW[code]
         findings.append({
             "기준": code, "오류 유형": NAME[code], "판정": verdict, "위치": where,
             "근거 데이터": evidence, "금액": None if amount is None else round(float(amount)),
@@ -318,16 +318,25 @@ def run(ledger, cfg, company_info=None):
     else:
         skipped.append({"기준": "B-4②", "이유": "거래처 정보가 없어 거래처별 미회수 채권을 보지 못함"})
 
-    # B-5 퇴직급여충당부채
+    # B-5 퇴직급여충당부채 (DC형: 충당부채는 안 잡지만 기여금은 퇴직급여 비용으로 잡아야 함 — 문단 21.6, 21.7)
     pension = str(pick(comp, ck["pension_type"]) or "").upper()
     sal, ret = dsum(A["salary"]), dsum(A["retirement_expense"])
     rl = A["retirement_liability"]
-    if sal > 0 and ret == 0:
-        unchanged = all(debit_sum.get(a, 0) == 0 and credit_sum.get(a, 0) == 0 for a in rl)
-        if unchanged and "DC" in pension:
-            exceptions.append({"기준": "B-5", "내용": "퇴직급여·충당부채 변동 없음",
-                               "정상으로 본 이유": f"퇴직연금 유형 '{pension}' (DC형은 기여금만 비용, 충당부채 미인식: 문단 21.6)"})
+    unchanged = all(debit_sum.get(a, 0) == 0 and credit_sum.get(a, 0) == 0 for a in rl)
+    if sal > 0 and "DC" in pension:
+        if ret == 0:
+            add("B-5", "확인 필요", ", ".join(A["retirement_expense"]),
+                f"급여 {sal:,.0f}원 지급, 퇴직연금 유형 '{pension}'인데 퇴직급여(DC 기여금) 0원",
+                law=("일반기업회계기준 제21장 문단 21.6(DC형은 납부할 기여금을 퇴직급여 비용으로 인식), "
+                     "21.7(미납 기여금은 미지급비용, 자산 원가에 포함하는 경우는 예외)",
+                     "법인세법 시행령 제44조의2(퇴직연금 부담금 손금산입) - 원문 미확인",
+                     "(차) 퇴직급여 / (대) 미지급비용 (또는 보통예금, 기여금 납부분)"))
         elif unchanged:
+            exceptions.append({"기준": "B-5", "내용": "퇴직급여충당부채 변동 없음",
+                               "정상으로 본 이유": f"퇴직연금 유형 '{pension}', 퇴직급여(기여금) {ret:,.0f}원 계상 "
+                                               "(DC형은 기여금만 비용, 충당부채 미인식: 문단 21.6)"})
+    elif sal > 0 and ret == 0:
+        if unchanged:
             add("B-5", "확인 필요", ", ".join(rl),
                 f"급여 {sal:,.0f}원 지급, 퇴직급여 0원, 충당부채 변동 없음, 퇴직연금 유형 '{pension or '정보 없음'}'")
             if not pension:
