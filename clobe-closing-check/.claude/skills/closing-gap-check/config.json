@@ -1,6 +1,6 @@
 {
-  "_설명": "장부 형식(시트·열 이름), 계정 묶음, 기준값을 여기서 관리한다. 기업 장부 형식이 다르면 inspect_ledger.py가 만든 형식 파일(formats/*.json)로 덮어쓴다. 이 파일의 기준값(thresholds)은 판단 기준 보호 훅이 지킨다.",
-
+  "version": "4.0",
+  "_설명": "장부 형식(시트·열 이름), 계정 묶음, 키워드, 판단 기준값을 모두 여기서 관리한다. 코드에는 기준값을 적지 않는다. 기업 장부 형식이 다르면 inspect_ledger.py가 만든 형식 파일(formats/*.json)이 시트·열 이름을 덮어쓴다. 이 파일은 판단 기준 보호 훅이 지킨다.",
   "sheets": {
     "company": "회사 정보",
     "journal": "전표",
@@ -22,82 +22,428 @@
     "closing": "기말 잔액"
   },
   "company_keys": {
-    "closing_date": ["결산일", "회계기간 종료일", "사업연도 종료일"],
-    "pension_type": ["퇴직연금 유형", "퇴직연금", "퇴직연금제도"],
-    "ceo_name": ["대표이사", "대표자", "대표자명", "대표"]
+    "closing_date": [
+      "결산일",
+      "회계기간 종료일",
+      "사업연도 종료일"
+    ],
+    "pension_type": [
+      "퇴직연금 유형",
+      "퇴직연금",
+      "퇴직연금제도"
+    ],
+    "ceo_name": [
+      "대표이사",
+      "대표자",
+      "대표자명",
+      "대표"
+    ]
   },
-
   "synonyms": {
     "_설명": "inspect_ledger.py가 처음 보는 장부의 시트·열을 연결할 때 쓰는 이름 후보",
     "sheets": {
-      "journal": ["전표", "분개장", "일반전표", "전표내역", "분개", "거래내역", "분개내역"],
-      "balances": ["계정별 잔액", "계정별잔액", "합계잔액시산표", "잔액시산표", "시산표", "계정잔액"],
-      "company": ["회사 정보", "회사정보", "기본정보", "회사개요", "기업정보"]
+      "journal": [
+        "전표",
+        "분개장",
+        "일반전표",
+        "전표내역",
+        "분개",
+        "거래내역",
+        "분개내역"
+      ],
+      "balances": [
+        "계정별 잔액",
+        "계정별잔액",
+        "합계잔액시산표",
+        "잔액시산표",
+        "시산표",
+        "계정잔액"
+      ],
+      "company": [
+        "회사 정보",
+        "회사정보",
+        "기본정보",
+        "회사개요",
+        "기업정보"
+      ]
     },
     "journal_columns": {
-      "date": ["일자", "날짜", "전표일자", "거래일", "거래일자", "일"],
-      "voucher": ["전표번호", "전표No", "번호", "전표", "No"],
-      "account": ["계정과목", "계정", "계정명", "과목", "계정과목명"],
-      "debit": ["차변", "차변금액", "차변 금액"],
-      "credit": ["대변", "대변금액", "대변 금액"],
-      "partner": ["거래처", "거래처명", "상대방"],
-      "memo": ["적요", "내용", "비고", "적요내용", "거래내용"]
+      "date": [
+        "일자",
+        "날짜",
+        "전표일자",
+        "거래일",
+        "거래일자",
+        "일"
+      ],
+      "voucher": [
+        "전표번호",
+        "전표No",
+        "번호",
+        "전표",
+        "No"
+      ],
+      "account": [
+        "계정과목",
+        "계정",
+        "계정명",
+        "과목",
+        "계정과목명"
+      ],
+      "debit": [
+        "차변",
+        "차변금액",
+        "차변 금액"
+      ],
+      "credit": [
+        "대변",
+        "대변금액",
+        "대변 금액"
+      ],
+      "partner": [
+        "거래처",
+        "거래처명",
+        "상대방"
+      ],
+      "memo": [
+        "적요",
+        "내용",
+        "비고",
+        "적요내용",
+        "거래내용"
+      ]
     },
     "balance_columns": {
-      "account": ["계정과목", "계정", "계정명", "과목"],
-      "nature": ["계정 성격", "계정성격", "구분", "계정구분", "분류", "대분류"],
-      "opening": ["기초 잔액", "기초잔액", "전기이월", "기초"],
-      "closing": ["기말 잔액", "기말잔액", "잔액", "기말"]
+      "account": [
+        "계정과목",
+        "계정",
+        "계정명",
+        "과목"
+      ],
+      "nature": [
+        "계정 성격",
+        "계정성격",
+        "구분",
+        "계정구분",
+        "분류",
+        "대분류"
+      ],
+      "opening": [
+        "기초 잔액",
+        "기초잔액",
+        "전기이월",
+        "기초"
+      ],
+      "closing": [
+        "기말 잔액",
+        "기말잔액",
+        "잔액",
+        "기말"
+      ]
     }
   },
-
   "accounts": {
-    "tangible_assets": ["건물", "구축물", "기계장치", "차량운반구", "비품", "집기비품", "공구와기구", "공기구비품", "시설장치"],
-    "tangible_excluded": ["토지", "건설중인자산"],
-    "depreciation_expense": ["감가상각비"],
+    "tangible_assets": [
+      "건물",
+      "구축물",
+      "기계장치",
+      "차량운반구",
+      "비품",
+      "집기비품",
+      "공구와기구",
+      "공기구비품",
+      "시설장치"
+    ],
+    "tangible_excluded": [
+      "토지",
+      "건설중인자산"
+    ],
+    "depreciation_expense": [
+      "감가상각비"
+    ],
     "accumulated_depreciation_keyword": "감가상각누계액",
-    "receivables": ["외상매출금", "받을어음", "매출채권"],
+    "receivables": [
+      "외상매출금",
+      "받을어음",
+      "매출채권"
+    ],
     "allowance_keyword": "대손충당금",
-    "bad_debt_expense": ["대손상각비"],
-    "salary": ["급여", "임금", "상여금", "직원급여", "임원급여"],
-    "retirement_expense": ["퇴직급여"],
-    "retirement_liability": ["퇴직급여충당부채"],
-    "recurring_expenses": ["급여", "임금", "직원급여", "임차료", "지급임차료", "사무실임차료", "이자비용", "관리비"],
-    "borrowings": ["단기차입금", "장기차입금"],
-    "interest_expense": ["이자비용"],
-    "accrued_expenses": ["미지급비용"],
-    "prepaid_targets": ["보험료", "임차료", "지급임차료", "사무실임차료"],
-    "prepaid_expenses": ["선급비용"],
-    "suspense_payment": ["가지급금"],
-    "suspense_receipt": ["가수금"],
-    "repair_expense": ["수선비", "수선유지비"],
-    "welfare_like": ["복리후생비", "회의비"],
-    "goods_sales": ["상품매출", "제품매출"],
-    "cogs": ["상품매출원가", "제품매출원가", "매출원가"],
-    "inventory": ["상품", "제품", "원재료", "재공품", "저장품"],
-    "income_tax_expense": ["법인세비용", "법인세등"],
-    "income_tax_payable": ["미지급법인세", "당기법인세부채"],
-    "vat_output": ["부가세예수금"],
-    "vat_input": ["부가세대급금"],
+    "bad_debt_expense": [
+      "대손상각비"
+    ],
+    "salary": [
+      "급여",
+      "임금",
+      "상여금",
+      "직원급여",
+      "임원급여"
+    ],
+    "retirement_expense": [
+      "퇴직급여"
+    ],
+    "retirement_liability": [
+      "퇴직급여충당부채"
+    ],
+    "recurring_expenses": [
+      "급여",
+      "임금",
+      "직원급여",
+      "임차료",
+      "지급임차료",
+      "사무실임차료",
+      "이자비용",
+      "관리비"
+    ],
+    "borrowings": [
+      "단기차입금",
+      "장기차입금"
+    ],
+    "interest_expense": [
+      "이자비용"
+    ],
+    "accrued_expenses": [
+      "미지급비용"
+    ],
+    "prepaid_targets": [
+      "보험료",
+      "임차료",
+      "지급임차료",
+      "사무실임차료"
+    ],
+    "prepaid_expenses": [
+      "선급비용"
+    ],
+    "suspense_payment": [
+      "가지급금"
+    ],
+    "suspense_receipt": [
+      "가수금"
+    ],
+    "repair_expense": [
+      "수선비",
+      "수선유지비"
+    ],
+    "welfare_like": [
+      "복리후생비",
+      "회의비"
+    ],
+    "goods_sales": [
+      "상품매출",
+      "제품매출"
+    ],
+    "cogs": [
+      "상품매출원가",
+      "제품매출원가",
+      "매출원가"
+    ],
+    "inventory": [
+      "상품",
+      "제품",
+      "원재료",
+      "재공품",
+      "저장품"
+    ],
+    "income_tax_expense": [
+      "법인세비용",
+      "법인세등"
+    ],
+    "income_tax_payable": [
+      "미지급법인세",
+      "당기법인세부채"
+    ],
+    "vat_output": [
+      "부가세예수금"
+    ],
+    "vat_input": [
+      "부가세대급금"
+    ],
     "fx_keyword": "외화",
-    "fx_gain_loss": ["외화환산이익", "외화환산손실"],
-    "contra_keywords": ["누계액", "충당금", "현재가치할인차금"],
-    "fuzzy_groups": ["tangible_assets", "prepaid_targets", "recurring_expenses", "receivables", "repair_expense", "welfare_like", "interest_expense", "suspense_payment", "suspense_receipt"],
-    "fuzzy_exclude": ["퇴직", "충당", "누계액", "미지급", "선급", "선수", "보증금", "미수", "예수", "가지급금이자"],
-    "watch_keywords": ["임차료", "보험료", "감가상각", "충당", "선급비용", "미지급비용", "가지급", "가수금", "수선", "차입금", "급여", "매출채권", "외상매출", "받을어음", "이자비용", "복리후생", "회의비", "매출원가", "법인세", "부가세", "외화"]
+    "fx_gain_loss": [
+      "외화환산이익",
+      "외화환산손실"
+    ],
+    "contra_keywords": [
+      "누계액",
+      "충당금",
+      "현재가치할인차금"
+    ],
+    "fuzzy_groups": [
+      "tangible_assets",
+      "prepaid_targets",
+      "recurring_expenses",
+      "receivables",
+      "repair_expense",
+      "welfare_like",
+      "interest_expense",
+      "suspense_payment",
+      "suspense_receipt"
+    ],
+    "fuzzy_exclude": [
+      "퇴직",
+      "충당",
+      "누계액",
+      "미지급",
+      "선급",
+      "선수",
+      "보증금",
+      "미수",
+      "예수",
+      "가지급금이자"
+    ],
+    "watch_keywords": [
+      "임차료",
+      "보험료",
+      "감가상각",
+      "충당",
+      "선급비용",
+      "미지급비용",
+      "가지급",
+      "가수금",
+      "수선",
+      "차입금",
+      "급여",
+      "매출채권",
+      "외상매출",
+      "받을어음",
+      "이자비용",
+      "복리후생",
+      "회의비",
+      "매출원가",
+      "법인세",
+      "부가세",
+      "외화"
+    ],
+    "product_sales": "제품매출",
+    "merchandise_sales": "상품매출",
+    "cogs_by_sales": {
+      "제품매출": "제품매출원가",
+      "상품매출": "상품매출원가"
+    },
+    "nature_debit": [
+      "자산",
+      "비용"
+    ],
+    "nature_revenue": "수익",
+    "nature_expense": "비용",
+    "nature_asset": "자산",
+    "nature_liability": "부채",
+    "fuzzy_labels": {
+      "tangible_assets": "유형자산",
+      "prepaid_targets": "선급비용 점검 대상 비용",
+      "recurring_expenses": "매달 발생하는 비용",
+      "receivables": "매출채권",
+      "repair_expense": "수선비",
+      "welfare_like": "복리후생비류",
+      "interest_expense": "이자비용",
+      "suspense_payment": "가지급금",
+      "suspense_receipt": "가수금"
+    }
   },
-
   "keywords": {
-    "related_party": ["대표", "대표이사", "사장", "주주", "임원", "이사"],
-    "entertainment": ["거래처", "접대", "선물", "명절", "골프", "고객"],
-    "next_period_pattern": "(20\\d\\d)[.\\-/년 ]"
+    "related_party": [
+      "대표",
+      "대표이사",
+      "사장",
+      "주주",
+      "임원",
+      "이사"
+    ],
+    "entertainment": [
+      "거래처",
+      "접대",
+      "선물",
+      "명절",
+      "골프",
+      "고객"
+    ],
+    "next_period_pattern": "(20\\d\\d)[.\\-/년 ]",
+    "month_memo_pattern": "(\\d{1,2})\\s*월\\s*분"
   },
-
   "thresholds": {
-    "_설명": "prepaid_multiple(월평균 6배)·duplicate_days(3일)는 팀이 정한 임시값. repair_amount(600만원)는 법인세법 시행령 제31조 제3항 제1호",
-    "prepaid_multiple": 6,
-    "duplicate_days": 3,
-    "repair_amount": 6000000,
-    "recurring_min_months": 10
+    "_설명": "basis: '법령' = 법령·기준서 조문에서 온 값, '팀 설정값' = 근거 조문 없이 팀이 정한 탐지 민감도. 팀 설정값은 시험 결과로 조정하고 history에 남긴다. 코드는 value만 읽는다.",
+    "prepaid_multiple": {
+      "value": 6,
+      "unit": "배(월평균 대비)",
+      "basis": "팀 설정값",
+      "used_by": "B-3",
+      "reason": "1년치 선납(12배)은 잡고 분기 납부(3배)는 넘기는 중간값",
+      "history": [
+        "v2.0 도입. 시험지 함정 '선급보험료정상' 0건 속음(성적기록 v1.5)"
+      ]
+    },
+    "duplicate_days": {
+      "value": 3,
+      "unit": "일",
+      "basis": "팀 설정값",
+      "used_by": "A-1",
+      "reason": "같은 증빙을 며칠 안에 다시 입력한 실수를 잡고, 4일 간격 정상 재구매는 넘김",
+      "history": [
+        "v2.0 도입. 함정 '주중재구매'(4일 간격) 통과 확인"
+      ]
+    },
+    "repair_amount": {
+      "value": 6000000,
+      "unit": "원",
+      "basis": "법령",
+      "used_by": "A-2",
+      "source": "법인세법 시행령 제31조 제3항 제1호(600만원 미만 수선비는 즉시 손금) — 2026-11-13 국가법령정보센터 확인"
+    },
+    "recurring_min_months": {
+      "value": 10,
+      "unit": "개월",
+      "basis": "팀 설정값",
+      "used_by": "B-2, A-1",
+      "reason": "결산월을 뺀 11개월 중 10개월 이상 발생하면 '매달 생기는 비용'으로 봄(한 달 누락 허용)",
+      "history": [
+        "v2.0 도입"
+      ]
+    },
+    "uncollected_days": {
+      "value": 180,
+      "unit": "일",
+      "basis": "팀 설정값",
+      "used_by": "B-4②, B-4③",
+      "reason": "결산일까지 6개월 넘게 회수가 한 번도 없으면 회수 가능성을 확인할 대상으로 봄",
+      "history": [
+        "v3.x까지 코드에 있던 값을 v4.0에서 설정으로 옮김"
+      ]
+    },
+    "vat_excess_ratio": {
+      "value": 0.1,
+      "unit": "비율(하반기 발생액 대비)",
+      "basis": "팀 설정값",
+      "used_by": "B-9①",
+      "reason": "중복 전표 같은 작은 잔여 금액 때문에 '상반기분 미정리' 판정이 바뀌지 않게 하는 여유",
+      "history": [
+        "v3.0 개선 14에서 도입, v4.0에서 설정으로 옮김"
+      ]
+    },
+    "vat_excess_min": {
+      "value": 1000,
+      "unit": "원",
+      "basis": "팀 설정값",
+      "used_by": "B-9①",
+      "reason": "하반기 발생액이 아주 작을 때 쓰는 최소 여유",
+      "history": [
+        "v3.0 개선 14에서 도입, v4.0에서 설정으로 옮김"
+      ]
+    },
+    "second_half_start_month": {
+      "value": 7,
+      "unit": "월",
+      "basis": "법령",
+      "used_by": "B-9①",
+      "source": "부가가치세 제2기 과세기간(7월 1일~12월 31일) — 조문 원문 미확인"
+    },
+    "rounding_tolerance": {
+      "value": 0.5,
+      "unit": "원",
+      "basis": "팀 설정값",
+      "used_by": "잔액 비교 전체",
+      "reason": "엑셀 반올림 차이를 같은 금액으로 봄",
+      "history": [
+        "v2.0 도입"
+      ]
+    }
   }
 }
