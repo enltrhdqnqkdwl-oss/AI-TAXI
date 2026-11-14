@@ -18,6 +18,10 @@ import pandas as pd
 
 HERE = Path(__file__).resolve().parent.parent
 
+for _s in (sys.stdout, sys.stderr):  # 윈도우 콘솔에서도 한글이 깨지지 않게
+    if hasattr(_s, "reconfigure"):
+        _s.reconfigure(encoding="utf-8", errors="replace")
+
 
 def norm(s):
     return str(s).replace(" ", "").replace("_", "").lower()
