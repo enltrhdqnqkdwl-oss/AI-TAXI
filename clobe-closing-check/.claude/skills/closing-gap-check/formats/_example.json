@@ -1,0 +1,30 @@
+{
+  "_설명": "형식 파일(연결표) 예시. 오른쪽 값을 실제 장부의 시트·열 이름으로 바꿔 formats/<거래처>.json으로 저장하고 check_ledger.py --format 으로 넘긴다. 없는 항목은 지우면 config.json 기본값을 쓴다. 0단계 inspect_ledger.py가 이 모양의 초안을 만들어 준다.",
+  "sheets": {
+    "company": "기본정보",
+    "journal": "분개장",
+    "balances": "시산표"
+  },
+  "journal_columns": {
+    "date": "전표일자",
+    "voucher": "전표No",
+    "account": "계정명",
+    "debit": "차변금액",
+    "credit": "대변금액",
+    "partner": "거래처명",
+    "memo": "적요"
+  },
+  "balance_columns": {
+    "account": "계정명",
+    "nature": "구분",
+    "opening": "전기이월",
+    "closing": "기말잔액"
+  },
+  "header_rows": {
+    "journal": 0,
+    "balances": 0
+  },
+  "company_keys": {
+    "closing_date": ["결산일", "사업연도 종료일"]
+  }
+}
