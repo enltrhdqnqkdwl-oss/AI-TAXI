@@ -3,8 +3,8 @@
 사용법:
     python check_ledger.py <장부.xlsx> <결과.json> [--format <형식파일.json>] [--config <config.json>]
 
-판단기준표 v2.0의 9개 기준(B-1~B-6, A-1~A-3)을 데이터 조건으로 점검해
-'후보 목록'을 JSON으로 저장한다. 최종 판단(예외 확인, 설명, 수정분개)은
+판단 기준 v3.2의 13개 기준(결산정리 누락 B-1~B-10, 기록 오류 A-1~A-3)을 데이터 조건으로 점검해
+'후보 목록'을 JSON으로 저장한다. 기준 전문은 references/criteria.md, 변경 이력은 CHANGELOG.md. 최종 판단(예외 확인, 설명, 수정분개)은
 SKILL.md 절차에 따라 Claude가 이 결과를 검토해서 한다.
 금액 계산은 모두 이 스크립트가 하고, Claude는 숫자를 직접 계산하지 않는다.
 
@@ -22,29 +22,55 @@ import pandas as pd
 
 HERE = Path(__file__).resolve().parent.parent
 
+# 윈도우 콘솔(cp949)에서도 한글 출력이 깨지지 않게 한다.
+for _s in (sys.stdout, sys.stderr):
+    if hasattr(_s, "reconfigure"):
+        _s.reconfigure(encoding="utf-8", errors="replace")
+
+# 근거 상태 표시: [확인 날짜 출처] = 원문 대조 끝 / [원문 미확인] = 대조 못 함 / [규정 없음] = 직접 규정을 찾지 못함
+OK_W = "[확인 2026-11-14 회계위키]"
+OK_L13 = "[확인 2026-11-13 국가법령정보센터]"
+OK_L14 = "[확인 2026-11-14 세법DB]"
 LAW = {
-    "B-1": ("일반기업회계기준 제10장 문단 10.32, 10.34", "법인세법 제23조 제1항(결산조정)", "(차) 감가상각비 / (대) 감가상각누계액"),
-    "B-2": ("재무회계개념체계(발생기준) - 원문 미확인", "법인세법 제40조 제1항", "(차) 해당 비용 / (대) 미지급비용"),
-    "B-3": ("재무회계개념체계(발생기준) - 원문 미확인", "법인세법 제40조 제1항", "(차) 선급비용 / (대) 해당 비용(미경과분)"),
-    "B-4": ("일반기업회계기준 제6장 문단 6.17의2", "법인세법 제34조 제1항(결산조정)", "(차) 대손상각비 / (대) 대손충당금"),
-    "B-5": ("일반기업회계기준 제21장 문단 21.8 (DC형은 충당부채 대신 기여금을 비용: 21.6, 21.7)", "법인세법 제33조 제1항(결산조정)", "(차) 퇴직급여 / (대) 퇴직급여충당부채"),
-    "B-6": ("현행 일반기업회계기준 직접 규정 확인 안 됨", "법인세법 제28조 제1항 제4호 나목, 제52조, 시행령 제88조 제1항 제6호, 제89조 제3항", "실제 내용(대여금·선급금·미지급금 등) 계정으로 대체"),
-    "A-1": ("해당 없음", "이중 계상 시 과다 손금", "중복 전표 취소"),
-    "A-2": ("일반기업회계기준 제10장 문단 10.14, 10.16", "법인세법 시행령 제31조 제3항 제1호 / 법인세법 제25조", "자산 계정 또는 기업업무추진비로 재분류"),
-    "A-3": ("일반기업회계기준 제2장 문단 2.41~2.43(참고)", "해당 없음", "반대로 입력한 전표를 찾아 수정"),
-    "B-7": ("일반기업회계기준 제7장 문단 7.20(재고자산은 판매해 수익을 인식한 기간에 매출원가로 인식)",
-            "법인세법 시행령 제19조 제1호(판매한 상품·제품의 매입가액은 손비), 법인세법 제40조 제1항(귀속 사업연도)",
+    "B-1": (f"일반기업회계기준 제10장 문단 10.32, 10.34 {OK_W} / 중소기업은 내용연수·잔존가치를 법인세법 등에 따를 수 있음: 31.10 {OK_W}",
+            f"법인세법 제23조 제1항(결산조정) {OK_L13}", "(차) 감가상각비 / (대) 감가상각누계액"),
+    "B-2": ("재무회계개념체계(발생기준) [원문 미확인]", f"법인세법 제40조 제1항 {OK_L13}, 시행령 제71조 제1항(임대료) {OK_L13}",
+            "(차) 해당 비용 / (대) 미지급비용"),
+    "B-3": ("재무회계개념체계(발생기준) [원문 미확인]", f"법인세법 제40조 제1항 {OK_L13} / 보험료 미경과분 조문 [원문 미확인]",
+            "(차) 선급비용 / (대) 해당 비용(미경과분)"),
+    "B-4": (f"일반기업회계기준 제6장 문단 6.17의2(대손추산액을 대손충당금으로 설정) {OK_W}",
+            f"법인세법 제34조 제1항(결산조정) {OK_L13}", "(차) 대손상각비 / (대) 대손충당금"),
+    "B-5": (f"일반기업회계기준 제21장 문단 21.8 {OK_W} (DC형은 충당부채 대신 기여금을 비용: 21.6, 21.7 {OK_W})",
+            f"법인세법 제33조 제1항(결산조정) {OK_L13}", "(차) 퇴직급여 / (대) 퇴직급여충당부채"),
+    "B-6": ("가지급금·가수금 정리를 직접 정한 일반기업회계기준 문단 [규정 없음]",
+            f"법인세법 제28조 제1항 제4호 나목, 제52조, 시행령 제88조 제1항 제6호, 제89조 제3항 {OK_L13}",
+            "실제 내용(대여금·선급금·미지급금 등) 계정으로 대체"),
+    "A-1": ("중복 입력을 직접 정한 회계기준 문단 [규정 없음]", "이중 계상 시 과다 손금 — 직접 조문 [규정 없음]", "중복 전표 취소"),
+    "A-2": (f"일반기업회계기준 제10장 문단 10.14, 10.16 {OK_W}",
+            f"법인세법 시행령 제31조 제3항 제1호 {OK_L13} / 법인세법 제25조 {OK_L13}", "자산 계정 또는 기업업무추진비로 재분류"),
+    "A-3": (f"일반기업회계기준 제2장 문단 2.41~2.43(참고) {OK_W}", "관련 세법 조문 [규정 없음]", "반대로 입력한 전표를 찾아 수정"),
+    "B-7": (f"일반기업회계기준 제7장 문단 7.20(재고자산은 판매해 수익을 인식한 기간에 매출원가로 인식) {OK_W}",
+            f"법인세법 시행령 제19조 제1호(판매한 상품·제품의 매입가액은 손비) {OK_L14}, 법인세법 제40조 제1항(귀속 사업연도) {OK_L13}",
             "(차) 상품매출원가 / (대) 상품 — 금액은 기말 재고 실사 후 확정"),
-    "B-8": ("일반기업회계기준 제22장 문단 22.7(미납 법인세부담액은 당기법인세부채), 22.46(당기법인세부담액은 법인세비용에 반영)",
-            "법인세법 제21조 제1호(법인세는 손금불산입 — 세무조정에서 가산)",
+    "B-8": (f"일반기업회계기준 제22장 문단 22.7(미납 법인세부담액은 당기법인세부채), 22.46(당기법인세부담액은 법인세비용에 반영) {OK_W} / "
+            f"중소기업은 법인세비용을 법령상 납부할 금액으로 할 수 있음: 31.12 {OK_W}",
+            f"법인세법 제21조 제1호(법인세는 손금불산입 — 세무조정에서 가산) {OK_L14}",
             "(차) 법인세비용 / (대) 미지급법인세 — 금액은 세무조정 후 산출세액으로 확정"),
-    "B-9": ("일반기업회계기준 제2장 문단 2.42(법적 상계권리가 있고 순액 결제하면 상계 표시)",
-            "부가가치세법 제37조 제2항(납부세액 = 매출세액 - 매입세액), 제48조(예정신고), 제49조(확정신고: 과세기간 끝난 후 25일 이내)",
+    "B-9": (f"일반기업회계기준 제2장 문단 2.42(법적 상계권리가 있고 순액 결제하면 상계 표시) {OK_W}",
+            f"부가가치세법 제5조 제1항(제2기 7.1.~12.31.), 제37조 제2항(납부세액 = 매출세액 - 매입세액), 제48조(예정신고), "
+            f"제49조(확정신고: 과세기간 끝난 후 25일 이내) {OK_L14}",
             "(차) 부가세예수금 / (대) 부가세대급금, 미지급세금(또는 미수금) — 신고서 금액과 대조"),
-    "B-10": ("일반기업회계기준 제23장 문단 23.9(화폐성 외화항목은 마감환율로 환산), 23.10(외환차이는 당기손익)",
-             "법인세법 시행령 제76조 제2항(일반 법인은 취득일 환율 또는 기말 환율 중 신고한 방법으로 평가 — 회계와 세무가 다를 수 있음)",
+    "B-10": (f"일반기업회계기준 제23장 문단 23.9(화폐성 외화항목은 마감환율로 환산), 23.10(외환차이는 당기손익) {OK_W}",
+             f"법인세법 시행령 제76조 제2항(일반 법인은 취득일 환율 또는 기말 환율 중 신고한 방법으로 평가 — 회계와 세무가 다를 수 있음) {OK_L14}",
              "(차) 외화 계정 / (대) 외화환산이익 또는 (차) 외화환산손실 / (대) 외화 계정 — 기말 매매기준율로 금액 확정"),
 }
+LAW_B5_DC = (f"일반기업회계기준 제21장 문단 21.6(DC형은 납부할 기여금을 퇴직급여 비용으로 인식), "
+             f"21.7(미납 기여금은 미지급비용, 자산 원가에 포함하는 경우는 예외) {OK_W}",
+             f"법인세법 시행령 제44조의2 제3항(확정기여형 퇴직연금 부담금은 전액 손금) {OK_L14}",
+             "(차) 퇴직급여 / (대) 미지급비용 (또는 보통예금, 기여금 납부분)")
+LAW_B4_SHORT = (f"일반기업회계기준 제6장 문단 6.17의2(회수가 불확실한 채권은 대손추산액만큼 대손충당금 설정) {OK_W}",
+                f"법인세법 제34조 제1항(결산조정) {OK_L13}",
+                "(차) 대손상각비 / (대) 대손충당금 — 미회수 채권을 개별 평가해 부족분 추가 설정")
 NAME = {
     "B-1": "감가상각비 미계상", "B-2": "미지급비용 미계상", "B-3": "선급비용 기간귀속 오류",
     "B-4": "대손충당금 미설정", "B-5": "퇴직급여충당부채 미설정", "B-6": "가지급금·가수금 미정리",
@@ -167,7 +193,7 @@ def run(ledger, cfg, company_info=None):
         nature = dict(zip(b["account"], b["nature"]))
         opening = dict(zip(b["account"], b["opening"]))
         sheet_closing = dict(zip(b["account"], b["closing"]))
-        for acc in set(nature) | set(mv.index):
+        for acc in sorted(set(nature) | set(mv.index)):  # 정렬: 실행마다 결과 순서가 같도록
             nat = nature.get(acc, "")
             move = debit_sum.get(acc, 0) - credit_sum.get(acc, 0)
             dn = nat in ("자산", "비용")
@@ -224,7 +250,7 @@ def run(ledger, cfg, company_info=None):
     else:
         cdate = pd.to_datetime(cd_raw)
     accrued = bal(A["accrued_expenses"]) if has_bal else None
-    prepaid = bal(A["prepaid_expenses"]) if has_bal else None
+    cm = int(cdate.month)  # 결산 월(보통 12월). 'N월에만 없음' 판단에 쓴다.
 
     # B-1 감가상각비
     # 위치 표기 약속: 위치 = 수정해야 할 계정·전표. B-1은 빠진 감가상각비와 변동 없는 누계액을 한 건으로 묶는다.
@@ -253,18 +279,18 @@ def run(ledger, cfg, company_info=None):
         if rows.empty:
             continue
         months = set(rows["date"].dt.month)
-        early = len([m for m in months if m <= 11])
-        if early >= T["recurring_min_months"] and 12 not in months and (accrued in (None, 0)):
-            avg = rows[rows["date"].dt.month <= 11]["debit"].sum() / early
+        early = len([m for m in months if m != cm])
+        if early >= T["recurring_min_months"] and cm not in months and (accrued in (None, 0)):
+            avg = rows[rows["date"].dt.month != cm]["debit"].sum() / early
             tail = ", 미지급비용 0원" if accrued == 0 else " (미지급비용 잔액 정보 없음)"
-            add("B-2", "누락 의심", acc, f"1~11월 중 {early}개월 발생, 12월 없음{tail} (월평균 {avg:,.0f}원)", avg)
+            add("B-2", "누락 의심", acc, f"결산월 외 {early}개월 발생, 결산월({cm}월) 없음{tail} (월평균 {avg:,.0f}원)", avg)
     flagged_b2 = {f["위치"] for f in findings if f["기준"] == "B-2"}
     if has_bal and bal(A["borrowings"]) > 0 and accrued == 0:
         rows = j[j["account"].isin(A["interest_expense"]) & (j["debit"] > 0)]
         months = set(rows["date"].dt.month)
         n = len(months)
         # 12월에 이자를 냈으면(분기·월 지급 모두) 미지급 이자가 없다. 같은 계정을 ①에서 이미 지적했으면 중복으로 보지 않는다.
-        if n < 12 and 12 not in months and not (set(A["interest_expense"]) & flagged_b2):
+        if n < 12 and cm not in months and not (set(A["interest_expense"]) & flagged_b2):
             add("B-2", "확인 필요", "이자비용",
                 f"차입금 기말 {bal(A['borrowings']):,.0f}원, 이자비용 발생 {n}개월, 미지급비용 0원 (분기·연 단위 지급인지 확인)")
 
@@ -308,13 +334,22 @@ def run(ledger, cfg, company_info=None):
                 f"매출채권({', '.join(recv)}) 기말 {bal(recv):,.0f}원, 대손충당금 0원, 대손상각비 0원", bal(recv))
     if (j["partner"] != "").any():
         rj = j[j["account"].isin(A["receivables"])]
+        stale_total = 0
         for p, g in rj.groupby("partner"):
             if not p:
                 continue
             net = g["debit"].sum() - g["credit"].sum()
-            if net > 0 and g["credit"].sum() == 0 and (cdate - g["date"].min()).days >= 180:
+            if net > 0 and g["credit"].sum() == 0 and (cdate - g["date"].min()).days >= T["receivable_stale_days"]:
+                stale_total += net
                 add("B-4", "확인 필요", f"거래처 {p}",
                     f"매출채권 {net:,.0f}원, 기간 중 회수 기록 없음 (첫 발생 {g['date'].min():%Y-%m-%d})", net)
+        # B-4③ 대손충당금 부족(v3.2): 대손충당금은 있지만, 기간 중 회수 기록이 없는 채권 합계보다 적음
+        if has_bal and stale_total > 0:
+            allow_bal = sum(abs(v) for k, v in closing.items() if A["allowance_keyword"] in k)
+            if 0 < allow_bal < stale_total:
+                add("B-4", "확인 필요", "대손충당금",
+                    f"대손충당금 기말 {allow_bal:,.0f}원 < 기간 중 회수 기록 없는 매출채권 합계 {stale_total:,.0f}원 "
+                    "(장기 미회수 채권의 개별 평가가 반영됐는지 확인)", stale_total, law=LAW_B4_SHORT)
     else:
         skipped.append({"기준": "B-4②", "이유": "거래처 정보가 없어 거래처별 미회수 채권을 보지 못함"})
 
@@ -327,10 +362,7 @@ def run(ledger, cfg, company_info=None):
         if ret == 0:
             add("B-5", "확인 필요", ", ".join(A["retirement_expense"]),
                 f"급여 {sal:,.0f}원 지급, 퇴직연금 유형 '{pension}'인데 퇴직급여(DC 기여금) 0원",
-                law=("일반기업회계기준 제21장 문단 21.6(DC형은 납부할 기여금을 퇴직급여 비용으로 인식), "
-                     "21.7(미납 기여금은 미지급비용, 자산 원가에 포함하는 경우는 예외)",
-                     "법인세법 시행령 제44조의2(퇴직연금 부담금 손금산입) - 원문 미확인",
-                     "(차) 퇴직급여 / (대) 미지급비용 (또는 보통예금, 기여금 납부분)"))
+                law=LAW_B5_DC)
         elif unchanged:
             exceptions.append({"기준": "B-5", "내용": "퇴직급여충당부채 변동 없음",
                                "정상으로 본 이유": f"퇴직연금 유형 '{pension}', 퇴직급여(기여금) {ret:,.0f}원 계상 "
@@ -404,13 +436,14 @@ def run(ledger, cfg, company_info=None):
         else:
             out_bal = sum(credit_sum.get(a, 0) - debit_sum.get(a, 0) for a in out_acc)
             in_bal = sum(debit_sum.get(a, 0) - credit_sum.get(a, 0) for a in in_acc)
-        h2 = j["date"].dt.month >= 7
+        h2 = j["date"].dt.month >= T["vat_h2_start_month"]  # 부가가치세법 제5조 제1항: 제2기 7.1.~12.31.
         out_h2 = j[h2 & j["account"].isin(out_acc)]["credit"].sum()
         in_h2 = j[h2 & j["account"].isin(in_acc)]["debit"].sum()
         where = ", ".join(out_acc + in_acc)
-        # 하반기 발생분을 '의미 있게'(10% 넘게) 넘을 때만 상반기분 미정리로 본다.
+        # 하반기 발생분을 '의미 있게'(vat_tolerance_ratio 넘게) 넘을 때만 상반기분 미정리로 본다.
         # 중복 전표 같은 작은 잔여 금액 때문에 판정이 바뀌지 않게 하기 위함.
-        tol_o, tol_i = max(1000, out_h2 * 0.1), max(1000, in_h2 * 0.1)
+        r_tol, m_tol = T["vat_tolerance_ratio"], T["vat_tolerance_min"]
+        tol_o, tol_i = max(m_tol, out_h2 * r_tol), max(m_tol, in_h2 * r_tol)
         if out_bal > out_h2 + tol_o or in_bal > in_h2 + tol_i:
             parts = []
             if out_bal > out_h2 + tol_o:
@@ -472,7 +505,7 @@ def run(ledger, cfg, company_info=None):
         exceptions.append({"기준": "A-1", "내용": f"{where} — {acc} / {p or '거래처 없음'} / {amt:,.0f}원",
                            "정상으로 본 이유": reason + " (판단기준표 A-1 예외)"})
     for key, v in pairs.items():
-        lines = sorted(v["lines"], key=lambda x: -x[1])
+        lines = sorted(v["lines"], key=lambda x: (-x[1], x[0]))  # 금액이 같으면 계정명 순
         d1, d2 = v["dates"]
         where = f"전표 {key[0]}, {key[1]}" if len(key) == 2 else f"{key[0]}·{key[1]} 전표"
         detail = " + ".join(f"{a} {m:,.0f}원" for a, m in lines)
@@ -482,7 +515,7 @@ def run(ledger, cfg, company_info=None):
     # A-2 계정과목 분류
     for _, r in j[j["account"].isin(A["repair_expense"]) & (j["debit"] >= T["repair_amount"])].iterrows():
         add("A-2", "확인 필요", f"전표 {r['voucher']} ({r['date']:%Y-%m-%d})",
-            f"수선비 {r['debit']:,.0f}원 (600만원 이상: 자본적 지출 여부 확인)", r["debit"])
+            f"{r['account']} {r['debit']:,.0f}원 ({T['repair_amount'] // 10000:,}만원 이상: 자본적 지출 여부 확인)", r["debit"])
     for _, r in j[j["account"].isin(A["welfare_like"]) & (j["debit"] > 0)].iterrows():
         hit = [w for w in K["entertainment"] if w in r["memo"] or w in r["partner"]]
         if hit:

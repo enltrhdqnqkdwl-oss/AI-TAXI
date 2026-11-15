@@ -25,7 +25,15 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.worksheet.datavalidation import DataValidation
 
+for _s in (sys.stdout, sys.stderr):  # 윈도우 콘솔에서도 한글이 깨지지 않게
+    if hasattr(_s, "reconfigure"):
+        _s.reconfigure(encoding="utf-8", errors="replace")
+
 FONT = "맑은 고딕"
+# 담당자가 먼저 볼 순서: 장부 수치로 결론 나는 것 → 세무 리스크 → 사람이 판단할 것 → 정리할 잔액
+PRIORITY = {"누락 의심": 1, "오류 의심": 1, "중복 의심": 1, "세무 리스크 경고": 2, "확인 필요": 3, "정리 필요": 4}
+PRIORITY_LABEL = {1: "1 (먼저)", 2: "2", 3: "3", 4: "4"}
+CODE_ORDER = ["B-1", "B-2", "B-3", "B-4", "B-5", "B-6", "B-7", "B-8", "B-9", "B-10", "A-1", "A-2", "A-3"]
 thin = Side(style="thin", color="BFBFBF")
 BORDER = Border(left=thin, right=thin, top=thin, bottom=thin)
 HEAD = PatternFill("solid", fgColor="1F4E78")
@@ -97,6 +105,8 @@ def main():
     orig = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
     rev = json.loads(Path(sys.argv[2]).read_text(encoding="utf-8"))
     out = sys.argv[3]
+    if Path(out).exists():
+        sys.exit(f"[저장 거부] '{out}' 파일이 이미 있습니다. 덮어쓰지 않습니다. 파일명의 버전을 올려(v1.0 → v1.1) 다시 실행하세요.")
     errs = validate(orig, rev)
     if errs:
         print("[검증 실패] 보고서를 만들지 않았습니다. 검토결과.json을 고친 뒤 다시 실행하세요.")
@@ -105,6 +115,9 @@ def main():
         sys.exit(1)
 
     keep = [f for f in rev["후보"] if f["검토"] == "유지"]
+    # 우선순위 → 기준 순 → 원래 번호 순으로 정렬(같은 입력이면 항상 같은 순서)
+    keep.sort(key=lambda f: (PRIORITY.get(f["판정"], 9),
+                             CODE_ORDER.index(f["기준"]) if f["기준"] in CODE_ORDER else 99, f["번호"]))
     drop = [f for f in rev["후보"] if f["검토"] == "제외"]
     wb = Workbook()
     s = wb.active
@@ -113,20 +126,25 @@ def main():
     s.column_dimensions["B"].width = 84
     s["A1"] = "결산 점검 결과 요약"
     s["A1"].font = Font(name=FONT, size=14, bold=True)
-    by = {}
+    by, by_code = {}, {}
     for f in keep:
         by[f["판정"]] = by.get(f["판정"], 0) + 1
+        by_code[f["기준"]] = by_code.get(f["기준"], 0) + 1
+    by = dict(sorted(by.items(), key=lambda kv: PRIORITY.get(kv[0], 9)))
+    code_text = ", ".join(f"{c} {by_code[c]}건" for c in CODE_ORDER if c in by_code) or "없음"
     info = [
         ("점검한 장부", rev["장부"]), ("결산일", rev["결산일"]),
         ("전표 줄 수 / 계정 수", f"{rev['전표 줄 수']} / {rev['계정 수']}"),
-        ("지적 사항", f"{len(keep)}건 " + (", ".join(f"{k} {v}건" for k, v in by.items()) if by else "")),
+        ("지적 사항 (판정별)", f"{len(keep)}건 " + (", ".join(f"{k} {v}건" for k, v in by.items()) if by else "")),
+        ("지적 사항 (기준별)", code_text),
+        ("보는 순서", "지적 사항 시트는 우선순위 1(누락·오류·중복 의심) → 2(세무 리스크) → 3(확인 필요) → 4(정리 필요) 순으로 정렬돼 있습니다."),
         ("검토 후 제외한 후보", f"{len(drop)}건"),
         ("정상으로 본 예외", f"{len(rev['정상으로 본 예외'])}건"),
         ("점검하지 못한 기준", f"{len(rev['점검하지 못한 기준'])}건 — 이 항목은 '오류 없음'이 아니라 '확인 못 함'입니다"),
         ("데이터 참고사항", f"{len(rev['데이터 참고사항'])}건"),
         ("찾은 오류의 처리", "당기 결산 중 발견한 것은 결산 전에 수정분개. 전기 이전 오류는 일반기업회계기준 제5장 문단 5.19에 따라 전기오류수정손익(중대한 오류는 비교재무제표 재작성)."),
-        ("점검 전제", "일반기업회계기준을 적용하는 중소 법인의 12월 결산 장부를 전제로 함. K-IFRS 적용 법인은 감가상각비 손금산입 특례(법인세법 제23조 제2항) 등 세법 처리가 다를 수 있음."),
-        ("이 점검의 한계", "장부만 보며 통장·증빙과 대조하지 않음(거래 누락 자체는 못 찾음). 감가상각비·대손충당금·퇴직급여·기말 재고·법인세·외화환산의 적정 금액은 계산하지 않고, 처리했는지만 봄. 부가세는 신고서 금액과 대조하지 않음."),
+        ("점검 전제", "일반기업회계기준 중소 법인 전제: 일반기업회계기준을 적용하는 중소 법인(비상장)의 12월 결산 장부. 제31장 중소기업 특례(31.10 내용연수, 31.12 법인세비용)를 고려함. K-IFRS 적용 기업·금융회사·개인사업자 장부는 범위 밖이라 결과를 참고용으로만 보고 해당 기준으로 다시 검토해야 함(예: K-IFRS 법인의 감가상각비 손금산입 특례, 법인세법 제23조 제2항)."),
+        ("이 점검의 한계", "장부만 보며 통장·증빙과 대조하지 않음(거래 누락 자체는 못 찾음). 금액 부족은 대손충당금(B-4③)만 보고, 감가상각비·퇴직급여·기말 재고·법인세·외화환산의 적정 금액은 계산하지 않고 처리했는지만 봄. 부가세는 신고서 금액과 대조하지 않음. 미사용 연차수당·성과상여금 같은 발생주의 추가 항목은 점검하지 않음."),
         ("주의", "AI 점검 결과이며 최종 판단은 담당자가 합니다. '지적 사항' 시트의 담당자 확인 칸에 맞음/오탐/보류를 표시해 주세요."),
     ]
     for i, (k, v) in enumerate(info, 3):
@@ -137,23 +155,30 @@ def main():
         a.border = b.border = BORDER
 
     w = wb.create_sheet("지적 사항")
-    hd = ["번호", "기준", "오류 유형", "판정", "위치", "근거 데이터", "금액", "검토 의견", "수정분개 제안",
+    hd = ["우선순위", "번호", "기준", "오류 유형", "판정", "위치", "근거 데이터", "금액", "검토 의견", "수정분개 제안",
           "참고 자료", "회계 근거", "세법 근거", "담당자 확인", "담당자 메모"]
-    rows = [[f["번호"], f["기준"], f["오류 유형"], f["판정"], f["위치"], f["근거 데이터"], f.get("금액"),
-             f.get("검토 의견", ""), f.get("수정분개 제안", f["바른 처리 예"]), f.get("참고 자료", ""),
+
+    def ref_text(f):
+        v = str(f.get("참고 자료", "") or "").strip()
+        if v:
+            return v
+        return "미조회" if f["판정"] == "확인 필요" else ""
+
+    rows = [[PRIORITY_LABEL.get(PRIORITY.get(f["판정"], 9), "-"), f["번호"], f["기준"], f["오류 유형"], f["판정"], f["위치"],
+             f["근거 데이터"], f.get("금액"), f.get("검토 의견", ""), f.get("수정분개 제안", f["바른 처리 예"]), ref_text(f),
              f["회계 근거"], f["세법 근거"], "", ""] for f in keep]
-    table(w, hd, rows, [7, 7, 18, 13, 26, 44, 14, 40, 36, 34, 30, 34, 11, 24])
+    table(w, hd, rows, [9, 7, 7, 18, 13, 26, 44, 14, 40, 36, 34, 30, 34, 11, 24])
     yellow = PatternFill("solid", fgColor="FFF2CC")
     for r in range(2, len(rows) + 2):
-        c = w.cell(row=r, column=4)
+        c = w.cell(row=r, column=5)
         c.font = Font(name=FONT, size=10, bold=True, color=COLOR.get(c.value, "000000"))
-        w.cell(row=r, column=13).fill = yellow
         w.cell(row=r, column=14).fill = yellow
+        w.cell(row=r, column=15).fill = yellow
     if rows:
         dv = DataValidation(type="list", formula1='"맞음,오탐,보류"', allow_blank=True)
         w.add_data_validation(dv)
-        dv.add(f"M2:M{len(rows) + 1}")
-        w.auto_filter.ref = f"A1:N{len(rows) + 1}"
+        dv.add(f"N2:N{len(rows) + 1}")
+        w.auto_filter.ref = f"A1:O{len(rows) + 1}"
 
     sk = wb.create_sheet("점검하지 못한 기준")
     table(sk, ["기준", "이유"], [[x["기준"], x["이유"]] for x in rev["점검하지 못한 기준"]], [24, 90])

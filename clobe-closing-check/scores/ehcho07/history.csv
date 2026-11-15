@@ -1,0 +1,2 @@
+run_id,rubric_version,branch,commit,total,scale100,valid,complete,skill_dirty,eligible_for_best
+20261115-115633,1.0,best/ehcho07,6d5dfeb,194,97.0,True,True,False,True
