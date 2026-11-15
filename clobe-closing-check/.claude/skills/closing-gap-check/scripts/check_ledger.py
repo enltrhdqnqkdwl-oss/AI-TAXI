@@ -1,7 +1,7 @@
-"""1단계 규칙 점검 — 판단 기준 v4.0의 13개 기준(B-1~B-10, A-1~A-3)으로 장부를 점검해 '후보 목록' JSON을 만든다.
+"""결산 장부 규칙 점검 스크립트.
 
-사용법 (윈도우·맥 같음):
-    python check_ledger.py <장부.xlsx> <점검후보.json> [--format <형식파일.json>] [--company-info <회사정보.json>] [--config <config.json>]
+사용법:
+    python check_ledger.py <장부.xlsx> <결과.json> [--format <형식파일.json>] [--config <config.json>]
 
 판단 기준 v3.2의 13개 기준(결산정리 누락 B-1~B-10, 기록 오류 A-1~A-3)을 데이터 조건으로 점검해
 '후보 목록'을 JSON으로 저장한다. 기준 전문은 references/criteria.md, 변경 이력은 CHANGELOG.md. 최종 판단(예외 확인, 설명, 수정분개)은
@@ -13,8 +13,9 @@ SKILL.md 절차에 따라 Claude가 이 결과를 검토해서 한다.
 """
 import argparse
 import json
+import re
 import sys
-from collections import Counter
+from collections import defaultdict
 from pathlib import Path
 
 import pandas as pd
@@ -153,8 +154,8 @@ def pick(comp, keys):
 
 
 def run(ledger, cfg, company_info=None):
-    skipped, notes = [], []
-    j, b, comp = load_ledger(ledger, cfg, skipped, notes)
+    skipped, findings, exceptions, notes = [], [], [], []
+    j, b, comp, bad_dates = load(ledger, cfg, skipped)
     if company_info:
         comp.update(company_info)
         notes.append("장부 밖에서 받은 회사 정보를 사용함: " + ", ".join(f"{k}={v}" for k, v in company_info.items()))
@@ -529,32 +530,33 @@ def run(ledger, cfg, company_info=None):
                 add("A-3", "오류 의심", acc, f"{nat} 계정인데 기말 잔액이 반대 방향 ({v:,.0f}원)", v)
 
     return {
-        "판단 기준 버전": VERSION, "장부": str(ledger), "결산일": f"{c.cdate:%Y-%m-%d}",
-        "전표 줄 수": int(len(j)), "계정 수": int(len(c.all_acc)),
-        "후보": c.findings, "정상으로 본 예외": c.exceptions,
-        "점검하지 못한 기준": c.skipped + OUT_OF_SCOPE, "데이터 참고사항": c.notes,
+        "장부": str(ledger), "결산일": f"{cdate:%Y-%m-%d}",
+        "전표 줄 수": int(len(j)), "계정 수": int(len(all_acc)),
+        "후보": findings, "정상으로 본 예외": exceptions,
+        "점검하지 못한 기준": skipped, "데이터 참고사항": notes,
     }
 
 
 def main():
-    utf8_console()
-    ap = argparse.ArgumentParser(description="결산 장부 규칙 점검 (판단 기준 v" + VERSION + ")")
+    ap = argparse.ArgumentParser()
     ap.add_argument("ledger")
     ap.add_argument("out")
-    ap.add_argument("--format", default=None, help="inspect_ledger.py로 만든 형식 파일")
-    ap.add_argument("--config", default=None, help="기본: 스킬 폴더의 config.json")
+    ap.add_argument("--format", default=None)
+    ap.add_argument("--config", default=str(HERE / "config.json"))
     ap.add_argument("--company-info", default=None,
-                    help='장부에 없는 회사 정보 JSON. 예: {"퇴직연금 유형": "DC형", "대표이사": "홍길동", "결산일": "2026-12-31"}')
+                    help='장부에 없는 회사 정보 JSON 파일. 예: {"퇴직연금 유형": "DC형", "대표이사": "홍길동", "결산일": "2026-12-31"}')
     a = ap.parse_args()
-    if Path(a.out).exists():
-        fail(f"[덮어쓰기 금지] '{a.out}'가 이미 있습니다. 다른 이름으로 다시 실행하세요.")
-    cfg = load_config(a.config, a.format)
-    info = read_json(a.company_info) if a.company_info else None
+    cfg = merged_config(a.config, a.format)
+    info = json.loads(Path(a.company_info).read_text(encoding="utf-8")) if a.company_info else None
     res = run(a.ledger, cfg, info)
-    write_new(a.out, json.dumps(res, ensure_ascii=False, indent=2, default=str))
-    cnt = Counter(f["기준"] for f in res["후보"])
-    print(f"후보 {len(res['후보'])}건 {dict(sorted(cnt.items(), key=lambda kv: CRITERIA_ORDER.index(kv[0])))} / "
-          f"예외 {len(res['정상으로 본 예외'])}건 / 점검 못 함 {len(res['점검하지 못한 기준'])}건 / 참고 {len(res['데이터 참고사항'])}건")
+    for i, f in enumerate(res["후보"], 1):
+        f["번호"] = f"F-{i:02d}"
+    Path(a.out).write_text(json.dumps(res, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
+    cnt = defaultdict(int)
+    for f in res["후보"]:
+        cnt[f["기준"]] += 1
+    print(f"후보 {len(res['후보'])}건 {dict(cnt)} / 예외 {len(res['정상으로 본 예외'])}건 / "
+          f"점검 못 함 {len(res['점검하지 못한 기준'])}건 / 참고 {len(res['데이터 참고사항'])}건")
     print(f"저장: {a.out}")
 
 
