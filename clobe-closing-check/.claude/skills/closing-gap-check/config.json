@@ -90,7 +90,8 @@
   "keywords": {
     "related_party": ["대표", "대표이사", "사장", "주주", "임원", "이사"],
     "entertainment": ["거래처", "접대", "선물", "명절", "골프", "고객"],
-    "next_period_pattern": "(20\\d\\d)[.\\-/년 ]"
+    "next_period_pattern": "(20\\d\\d)[.\\-/년 ]",
+    "asset_in_use": ["설치완료", "설치 완료", "가동", "사용개시", "사용 개시", "시운전", "준공", "입고 후 사용"]
   },
 
   "thresholds": {

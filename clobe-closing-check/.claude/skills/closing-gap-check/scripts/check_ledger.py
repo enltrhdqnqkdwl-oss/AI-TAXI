@@ -5,7 +5,7 @@
 
 <결과.json>은 중간 결과라 같은 이름이 있으면 새로 덮어쓴다(원본 장부·보고서는 덮어쓰지 않는다).
 
-판단 기준 v3.3의 13개 기준(결산정리 누락 B-1~B-10, 기록 오류 A-1~A-3)을 데이터 조건으로 점검해
+판단 기준 v3.4의 13개 기준(결산정리 누락 B-1~B-10, 기록 오류 A-1~A-3)을 데이터 조건으로 점검해
 '후보 목록'을 JSON으로 저장한다. 기준 전문은 references/criteria.md, 변경 이력은 CHANGELOG.md. 최종 판단(예외 확인, 설명, 수정분개)은
 SKILL.md 절차에 따라 Claude가 이 결과를 검토해서 한다.
 금액 계산은 모두 이 스크립트가 하고, Claude는 숫자를 직접 계산하지 않는다.
@@ -33,12 +33,17 @@ for _s in (sys.stdout, sys.stderr):
 OK_W = "[확인 2026-11-14 회계위키]"
 OK_L13 = "[확인 2026-11-13 국가법령정보센터]"
 OK_L14 = "[확인 2026-11-14 세법DB]"
+OK_L15 = "[확인 2026-11-15 세법DB]"
+OK_W15 = "[확인 2026-11-15 회계위키]"
+# 발생기준: 일반기업회계기준의 재무회계개념체계 원문은 회계위키에 없어 미확인. 같은 원칙을 적은 K-IFRS 개념체계 1.17을 참고로 함께 적는다.
+ACCRUAL = ("재무회계개념체계(발생기준) [원문 미확인] / 참고: K-IFRS 재무보고를 위한 개념체계 문단 1.17"
+           f"(현금 수취·지급 기간과 달라도 영향이 발생한 기간에 인식) {OK_W15}")
 LAW = {
     "B-1": (f"일반기업회계기준 제10장 문단 10.32, 10.34 {OK_W} / 중소기업은 내용연수·잔존가치를 법인세법 등에 따를 수 있음: 31.10 {OK_W}",
             f"법인세법 제23조 제1항(결산조정) {OK_L13}", "(차) 감가상각비 / (대) 감가상각누계액"),
-    "B-2": ("재무회계개념체계(발생기준) [원문 미확인]", f"법인세법 제40조 제1항 {OK_L13}, 시행령 제71조 제1항(임대료) {OK_L13}",
+    "B-2": (ACCRUAL, f"법인세법 제40조 제1항 {OK_L13}, 시행령 제71조 제1항(임대료) {OK_L13}",
             "(차) 해당 비용 / (대) 미지급비용"),
-    "B-3": ("재무회계개념체계(발생기준) [원문 미확인]", f"법인세법 제40조 제1항 {OK_L13} / 보험료 미경과분 조문 [원문 미확인]",
+    "B-3": (ACCRUAL, f"법인세법 제40조 제1항 {OK_L13} / 보험료 미경과분 조문 [원문 미확인]",
             "(차) 선급비용 / (대) 해당 비용(미경과분)"),
     "B-4": (f"일반기업회계기준 제6장 문단 6.17의2(대손추산액을 대손충당금으로 설정) {OK_W}",
             f"법인세법 제34조 제1항(결산조정) {OK_L13}", "(차) 대손상각비 / (대) 대손충당금"),
@@ -73,6 +78,25 @@ LAW_B5_DC = (f"일반기업회계기준 제21장 문단 21.6(DC형은 납부할 
 LAW_B4_SHORT = (f"일반기업회계기준 제6장 문단 6.17의2(회수가 불확실한 채권은 대손추산액만큼 대손충당금 설정) {OK_W}",
                 f"법인세법 제34조 제1항(결산조정) {OK_L13}",
                 "(차) 대손상각비 / (대) 대손충당금 — 미회수 채권을 개별 평가해 부족분 추가 설정")
+LAW_B2_INT = (ACCRUAL,
+              f"법인세법 시행령 제70조 제1항 제2호(지급이자는 지급일 기준이 원칙, 결산 때 경과기간 이자를 손비로 계상하면 그 사업연도 손금) {OK_L15}",
+              "(차) 이자비용 / (대) 미지급비용 — 금액은 약정 이자율·지급 주기로 경과일수만큼 계산해 확정")
+LAW_B1_NEW = (LAW["B-1"][0] + f" / 감가상각은 자산이 사용가능한 때부터 시작: 10.34 {OK_W}",
+              f"법인세법 제23조 제1항(결산조정) {OK_L13} / 시행령 제26조 제9항(사업연도 중 취득해 사업에 사용한 자산은 사용한 날부터 "
+              f"월수로 상각, 1개월 미만은 1개월) {OK_L15}",
+              "(차) 감가상각비 / (대) 감가상각누계액 — 사용 시작일부터 결산일까지 월할 계산")
+MONTH_RANGE = re.compile(r"(\d{1,2})\s*[~∼\-]\s*(\d{1,2})\s*월분")
+MONTH_ONE = re.compile(r"(\d{1,2})\s*월분")
+
+
+def covers_month(memo, m):
+    """적요에 'N월분' 또는 'A~B월분'으로 결산월까지의 이자라고 적혀 있는가."""
+    for a, b in MONTH_RANGE.findall(memo):
+        if int(a) <= m <= int(b):
+            return True
+    return any(int(x) == m for x in MONTH_ONE.findall(MONTH_RANGE.sub("", memo)))
+
+
 NAME = {
     "B-1": "감가상각비 미계상", "B-2": "미지급비용 미계상", "B-3": "선급비용 기간귀속 오류",
     "B-4": "대손충당금 미설정", "B-5": "퇴직급여충당부채 미설정", "B-6": "가지급금·가수금 미정리",
@@ -276,13 +300,24 @@ def run(ledger, cfg, company_info=None):
             ev = f"유형자산({', '.join(tang)}) 기말 합계 {bal(tang):,.0f}원인데 감가상각비 0원"
             if stale:
                 ev += f", 감가상각누계액 {len(stale)}개 계정 모두 기초와 같음(당기 상각 없음)"
+            verdict, law = "누락 의심", None
             if new_only:
-                ev += f", 유형자산 모두 결산월({cm}월) 취득(마지막 취득 {acq['date'].max():%Y-%m-%d}) — 사용 시작 여부 확인"
-                exceptions.append({"기준": "B-1", "내용": f"유형자산({', '.join(tang)}) 모두 결산월 취득, 감가상각비 0원",
-                                   "정상으로 본 이유": f"감가상각은 자산이 사용가능한 때부터 시작(문단 10.34 {OK_W}). 결산일까지 사용 전이면 0원이 정상일 수 있어 "
-                                                   "판정을 '누락 의심'에서 '확인 필요'로 낮춤(지적 사항에는 남김)"})
-            add("B-1", "확인 필요" if new_only else "누락 의심",
-                ", ".join([A["depreciation_expense"][0]] + stale), ev, bal(tang))
+                # v3.4: 결산월 취득이라도 적요에 사용 시작 표시(설치·가동 등)가 있으면 '누락 의심' 그대로 둔다.
+                # 표시가 없으면 '확인 필요'로 낮추되, 취득일·결산일까지 일수와 월할 상각 규정을 함께 적어 약한 판정이 묻히지 않게 한다.
+                used_kw = sorted({w for w in K.get("asset_in_use", []) for m in acq["memo"] if w in m})
+                first, lastd = acq["date"].min(), acq["date"].max()
+                ev += (f", 유형자산 모두 결산월({cm}월) 취득(취득일 {first:%Y-%m-%d}~{lastd:%Y-%m-%d}, 결산일까지 "
+                       f"{(cdate - first).days}일)")
+                law = LAW_B1_NEW
+                if used_kw:
+                    ev += f", 취득 적요에 사용 시작 표시('{', '.join(used_kw)}') — 1개월 미만도 1개월분 상각 대상"
+                else:
+                    verdict = "확인 필요"
+                    ev += " — 사용 시작일 확인. 사업에 사용했다면 1개월 미만도 1개월분 상각 대상(시행령 제26조 제9항)"
+                    exceptions.append({"기준": "B-1", "내용": f"유형자산({', '.join(tang)}) 모두 결산월 취득, 감가상각비 0원",
+                                       "정상으로 본 이유": f"감가상각은 자산이 사용가능한 때부터 시작(문단 10.34 {OK_W}). 적요에 사용 시작 표시가 없어 "
+                                                       "결산일까지 사용 전일 수 있으므로 판정을 '누락 의심'에서 '확인 필요'로 낮춤(지적 사항에는 남김)"})
+            add("B-1", verdict, ", ".join([A["depreciation_expense"][0]] + stale), ev, bal(tang), law=law)
         else:
             for acc in stale:
                 add("B-1", "누락 의심", acc, f"감가상각누계액 기말 = 기초 ({abs(opening[acc]):,.0f}원), 당기 상각 없음")
@@ -307,18 +342,31 @@ def run(ledger, cfg, company_info=None):
         rows = j[j["account"].isin(A["interest_expense"]) & (j["debit"] > 0)]
         months = set(rows["date"].dt.month)
         n = len(months)
-        # 결산월에 이자를 냈으면(분기·월 지급의 마지막 회차) 지적하지 않는다. 같은 계정을 ①에서 이미 지적했으면 중복으로 보지 않는다.
-        # v3.3: 이 예외는 숨기지 않고 '정상으로 본 예외'에 결산월 마지막 지급일과 함께 남긴다(지급일 이후 경과 이자는 담당자 확인).
+        # 결산월에 이자를 냈어도 그 지급이 결산월분까지의 이자인지는 따로 본다(v3.4).
+        # - 결산일 당일 지급이거나 적요에 결산월분까지('12월분', '10~12월분')라고 적혀 있으면 정상으로 보고 예외에 남긴다.
+        # - 그 밖에는 지급일 뒤~결산일 경과 이자가 남았을 수 있어 '확인 필요'로 올리고, 직전 지급 간격으로 경과 이자를 추정해 적는다.
         if n < 12 and cm not in months and not (set(A["interest_expense"]) & flagged_b2):
             add("B-2", "확인 필요", "이자비용",
                 f"차입금 기말 {bal(A['borrowings']):,.0f}원, 이자비용 발생 {n}개월, 미지급비용 0원 (분기·연 단위 지급인지 확인)")
-        elif n < 12 and cm in months:
+        elif n < 12 and cm in months and not (set(A["interest_expense"]) & flagged_b2):
             last = rows[rows["date"].dt.month == cm]["date"].max()
             gap = (cdate - last).days
-            tail = ("결산일 당일 지급이라 미지급 이자가 남을 가능성은 낮음" if gap <= 0 else
-                    f"지급일이 결산일보다 {gap}일 앞서므로, 약정상 지급일 이후~결산일 이자가 발생했다면(발생기준) 미지급비용 계상 여부를 확인")
-            exceptions.append({"기준": "B-2", "내용": f"이자비용 {n}개월만 발생, 미지급비용 0원 — 결산월 마지막 이자 지급 {last:%Y-%m-%d}",
-                               "정상으로 본 이유": f"결산월에 이자를 지급해 분기·월 지급의 마지막 회차로 봄. {tail}"})
+            last_rows = rows[rows["date"] == last]
+            last_amt = float(last_rows["debit"].sum())
+            memo = " ".join(sorted(set(last_rows["memo"]) - {""}))
+            prev = rows[rows["date"] < last]["date"]
+            period = max((last - prev.max()).days, 1) if not prev.empty else 30
+            base = f"이자비용 {n}개월만 발생, 미지급비용 0원 — 결산월 마지막 이자 지급 {last:%Y-%m-%d} {last_amt:,.0f}원"
+            if gap <= 0 or covers_month(memo, cm):
+                why = ("결산일 당일 지급이라 미지급 이자가 남지 않음" if gap <= 0 else
+                       f"적요('{memo}')에 결산월({cm}월)분까지의 이자라고 적혀 있어 결산일까지 이자를 다 낸 것으로 봄")
+                exceptions.append({"기준": "B-2", "내용": base, "정상으로 본 이유": why})
+            else:
+                est = last_amt * gap / period
+                add("B-2", "확인 필요", "이자비용",
+                    f"차입금 기말 {bal(A['borrowings']):,.0f}원, {base}, 결산일까지 {gap}일 남음. 적요('{memo or '없음'}')에 "
+                    f"결산월분까지 냈다는 표시가 없음. 직전 지급 간격 {period}일 기준 경과 이자 추정 {est:,.0f}원 (추정치 — 약정서로 확정)",
+                    est, law=LAW_B2_INT)
 
     # B-3 선급비용
     # ① 보험료·임차료 등 큰 금액(월평균 6배 이상) ② 비용 계정 적요에 다음 해 기간 표기
@@ -561,13 +609,21 @@ def run(ledger, cfg, company_info=None):
                 # v3.3: 원인 후보 전표 — 차변·대변을 바꿔 입력했다고 보면 기말 잔액이 정상 방향(0 이상)이 되는 전표
                 side = "credit" if nat == "자산" else "debit"
                 rows = j[(j["account"] == acc) & (j[side] > 0)]
-                cands = sorted(((float(r[side]), str(r["voucher"]), r["date"]) for _, r in rows.iterrows()
-                                if v + 2 * float(r[side]) >= -0.5), key=lambda x: (-x[0], x[1], x[2]))[:3]
+                allc = sorted(((float(r[side]), str(r["voucher"]), r["date"]) for _, r in rows.iterrows()
+                               if v + 2 * float(r[side]) >= -0.5), key=lambda x: (-x[0], x[1], x[2]))
+                cands = allc[:3]
                 ev = f"{nat} 계정인데 기말 잔액이 반대 방향 ({v:,.0f}원)"
                 if cands:
-                    ev += " / 원인 후보 전표(반대로 입력했다면 바로잡은 뒤 잔액): " + "; ".join(
+                    # v3.4: 후보는 '이 전표 하나를 반대로 입력했다면'이라는 가정 계산(추정)임을 밝히고, 후보 수를 함께 적는다.
+                    ev += (f" / 원인 후보 전표(추정 — 이 전표 하나를 반대로 입력했다고 가정한 계산, 후보 {len(allc)}건 중 금액 큰 순 "
+                           f"{len(cands)}건, 바로잡은 뒤 잔액): ") + "; ".join(
                         f"{vc or '번호 없음'} {d:%Y-%m-%d} {'대변' if side == 'credit' else '차변'} {amt:,.0f}원 → {v + 2 * amt:,.0f}원"
                         for amt, vc, d in cands)
+                    if len(allc) > 1:
+                        ev += " / 후보가 여러 건이라 원 증빙으로 어느 전표인지 확정 필요"
+                    ev += " / 금액 오타·전표 누락이 원인이면 후보와 다를 수 있음"
+                else:
+                    ev += " / 전표 한 건을 반대로 입력한 것으로는 설명되지 않음(금액 오타·전표 누락·여러 건 오류 가능 — 계정 원장 확인)"
                 add("A-3", "오류 의심", acc, ev, v)
 
     return {
