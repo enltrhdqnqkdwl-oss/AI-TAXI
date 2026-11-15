@@ -1,9 +1,11 @@
 """결산 장부 규칙 점검 스크립트.
 
 사용법:
-    python check_ledger.py <장부.xlsx> <결과.json> [--format <형식파일.json>] [--config <config.json>]
+    python check_ledger.py <장부.xlsx> <결과.json> [--format <형식파일.json>] [--company-info <회사정보.json>] [--config <config.json>]
 
-판단 기준 v3.2의 13개 기준(결산정리 누락 B-1~B-10, 기록 오류 A-1~A-3)을 데이터 조건으로 점검해
+<결과.json>은 중간 결과라 같은 이름이 있으면 새로 덮어쓴다(원본 장부·보고서는 덮어쓰지 않는다).
+
+판단 기준 v3.3의 13개 기준(결산정리 누락 B-1~B-10, 기록 오류 A-1~A-3)을 데이터 조건으로 점검해
 '후보 목록'을 JSON으로 저장한다. 기준 전문은 references/criteria.md, 변경 이력은 CHANGELOG.md. 최종 판단(예외 확인, 설명, 수정분개)은
 SKILL.md 절차에 따라 Claude가 이 결과를 검토해서 한다.
 금액 계산은 모두 이 스크립트가 하고, Claude는 숫자를 직접 계산하지 않는다.
@@ -114,8 +116,13 @@ def load(ledger, cfg, skipped):
     j["date"] = pd.to_datetime(j["date"], errors="coerce")
     bad_dates = int(j["date"].isna().sum())
     j = j[j["date"].notna()]
+    bad_nums = 0
     for c in ("debit", "credit"):
-        j[c] = pd.to_numeric(j[c], errors="coerce").fillna(0)
+        num = pd.to_numeric(j[c], errors="coerce")
+        bad_nums += int((num.isna() & j[c].notna() & (j[c].astype(str).str.strip() != "")).sum())
+        j[c] = num.fillna(0)
+    if bad_nums:
+        skipped.append({"기준": "참고", "이유": f"차변·대변 칸 중 숫자로 읽지 못한 칸 {bad_nums}개를 0원으로 보고 점검함"})
     for c in ("partner", "memo", "voucher"):
         j[c] = j[c].fillna("").astype(str)
     j["account"] = j["account"].astype(str).str.strip()
@@ -260,11 +267,22 @@ def run(ledger, cfg, company_info=None):
                  if A["accumulated_depreciation_keyword"] in acc and acc in opening
                  and debit_sum.get(acc, 0) == 0 and credit_sum.get(acc, 0) == 0 and opening[acc] != 0]
         no_dep = dsum(A["depreciation_expense"]) == 0
+        # v3.3 예외: 기말 잔액이 있는 유형자산이 모두 기초 0원이고 결산월에만 취득했으면 사용 전일 수 있다(10.34).
+        # 이때는 '누락 의심'이 아니라 '확인 필요'로 낮추고, 낮춘 이유를 정상으로 본 예외에도 남긴다.
+        acq = j[j["account"].isin(tang) & (j["debit"] > 0)]
+        new_only = bool(tang) and not acq.empty and all(abs(opening.get(a, 0)) < 0.5 for a in tang) \
+            and set(acq["date"].dt.month) == {cm} and set(acq["date"].dt.year) == {cdate.year}
         if tang and no_dep:
             ev = f"유형자산({', '.join(tang)}) 기말 합계 {bal(tang):,.0f}원인데 감가상각비 0원"
             if stale:
                 ev += f", 감가상각누계액 {len(stale)}개 계정 모두 기초와 같음(당기 상각 없음)"
-            add("B-1", "누락 의심", ", ".join([A["depreciation_expense"][0]] + stale), ev, bal(tang))
+            if new_only:
+                ev += f", 유형자산 모두 결산월({cm}월) 취득(마지막 취득 {acq['date'].max():%Y-%m-%d}) — 사용 시작 여부 확인"
+                exceptions.append({"기준": "B-1", "내용": f"유형자산({', '.join(tang)}) 모두 결산월 취득, 감가상각비 0원",
+                                   "정상으로 본 이유": f"감가상각은 자산이 사용가능한 때부터 시작(문단 10.34 {OK_W}). 결산일까지 사용 전이면 0원이 정상일 수 있어 "
+                                                   "판정을 '누락 의심'에서 '확인 필요'로 낮춤(지적 사항에는 남김)"})
+            add("B-1", "확인 필요" if new_only else "누락 의심",
+                ", ".join([A["depreciation_expense"][0]] + stale), ev, bal(tang))
         else:
             for acc in stale:
                 add("B-1", "누락 의심", acc, f"감가상각누계액 기말 = 기초 ({abs(opening[acc]):,.0f}원), 당기 상각 없음")
@@ -289,10 +307,18 @@ def run(ledger, cfg, company_info=None):
         rows = j[j["account"].isin(A["interest_expense"]) & (j["debit"] > 0)]
         months = set(rows["date"].dt.month)
         n = len(months)
-        # 12월에 이자를 냈으면(분기·월 지급 모두) 미지급 이자가 없다. 같은 계정을 ①에서 이미 지적했으면 중복으로 보지 않는다.
+        # 결산월에 이자를 냈으면(분기·월 지급의 마지막 회차) 지적하지 않는다. 같은 계정을 ①에서 이미 지적했으면 중복으로 보지 않는다.
+        # v3.3: 이 예외는 숨기지 않고 '정상으로 본 예외'에 결산월 마지막 지급일과 함께 남긴다(지급일 이후 경과 이자는 담당자 확인).
         if n < 12 and cm not in months and not (set(A["interest_expense"]) & flagged_b2):
             add("B-2", "확인 필요", "이자비용",
                 f"차입금 기말 {bal(A['borrowings']):,.0f}원, 이자비용 발생 {n}개월, 미지급비용 0원 (분기·연 단위 지급인지 확인)")
+        elif n < 12 and cm in months:
+            last = rows[rows["date"].dt.month == cm]["date"].max()
+            gap = (cdate - last).days
+            tail = ("결산일 당일 지급이라 미지급 이자가 남을 가능성은 낮음" if gap <= 0 else
+                    f"지급일이 결산일보다 {gap}일 앞서므로, 약정상 지급일 이후~결산일 이자가 발생했다면(발생기준) 미지급비용 계상 여부를 확인")
+            exceptions.append({"기준": "B-2", "내용": f"이자비용 {n}개월만 발생, 미지급비용 0원 — 결산월 마지막 이자 지급 {last:%Y-%m-%d}",
+                               "정상으로 본 이유": f"결산월에 이자를 지급해 분기·월 지급의 마지막 회차로 봄. {tail}"})
 
     # B-3 선급비용
     # ① 보험료·임차료 등 큰 금액(월평균 6배 이상) ② 비용 계정 적요에 다음 해 기간 표기
@@ -366,7 +392,7 @@ def run(ledger, cfg, company_info=None):
         elif unchanged:
             exceptions.append({"기준": "B-5", "내용": "퇴직급여충당부채 변동 없음",
                                "정상으로 본 이유": f"퇴직연금 유형 '{pension}', 퇴직급여(기여금) {ret:,.0f}원 계상 "
-                                               "(DC형은 기여금만 비용, 충당부채 미인식: 문단 21.6)"})
+                                               f"(DC형은 기여금만 비용, 충당부채 미인식: 문단 21.6 {OK_W})"})
     elif sal > 0 and ret == 0:
         if unchanged:
             add("B-5", "확인 필요", ", ".join(rl),
@@ -409,7 +435,12 @@ def run(ledger, cfg, company_info=None):
             ev = f"상품·제품 매출 {goods_rev:,.0f}원인데 매출원가 0원"
             if inv:
                 ev += f", 재고자산({', '.join(inv)}) 당기 출고(대변) {inv_out:,.0f}원"
-            add("B-7", "누락 의심", ", ".join([cogs_name] + inv), ev, goods_rev)
+            # v3.3: 바른 처리 예를 매출 종류·장부의 실제 계정 이름에 맞춘다(제품매출이면 제품매출원가 / 제품 또는 원재료).
+            pref = ("제품", "원재료", "재공품", "상품") if product else ("상품", "제품")
+            inv_name = next((a for p in pref for a in inv if p in a), inv[0] if inv else ("제품" if product else "상품"))
+            acc_l, tax_l, _ = LAW["B-7"]
+            add("B-7", "누락 의심", ", ".join([cogs_name] + inv), ev, goods_rev,
+                law=(acc_l, tax_l, f"(차) {cogs_name} / (대) {inv_name} — 장부의 계정 이름 기준, 금액은 기말 재고 실사 후 확정"))
 
     # B-8 법인세비용 미계상: 법인세비용차감전이익이 있는데 법인세비용 0원
     if has_bal:
@@ -445,11 +476,11 @@ def run(ledger, cfg, company_info=None):
         r_tol, m_tol = T["vat_tolerance_ratio"], T["vat_tolerance_min"]
         tol_o, tol_i = max(m_tol, out_h2 * r_tol), max(m_tol, in_h2 * r_tol)
         if out_bal > out_h2 + tol_o or in_bal > in_h2 + tol_i:
-            parts = []
+            parts, h2_txt = [], f"{T['vat_h2_start_month']}~12월"
             if out_bal > out_h2 + tol_o:
-                parts.append(f"부가세예수금 기말 {out_bal:,.0f}원 > 7~12월 발생 {out_h2:,.0f}원")
+                parts.append(f"부가세예수금 기말 {out_bal:,.0f}원 > {h2_txt} 발생 {out_h2:,.0f}원")
             if in_bal > in_h2 + tol_i:
-                parts.append(f"부가세대급금 기말 {in_bal:,.0f}원 > 7~12월 발생 {in_h2:,.0f}원")
+                parts.append(f"부가세대급금 기말 {in_bal:,.0f}원 > {h2_txt} 발생 {in_h2:,.0f}원")
             add("B-9", "누락 의심", where, ", ".join(parts) + " (상반기 이전 신고·납부분이 정리되지 않음)",
                 max(out_bal, in_bal))
         elif out_bal > 0.5 and in_bal > 0.5:
@@ -527,7 +558,17 @@ def run(ledger, cfg, company_info=None):
         for acc, v in closing.items():
             nat = nature.get(acc, "")
             if nat in ("자산", "부채") and v < -0.5 and not is_contra(acc):
-                add("A-3", "오류 의심", acc, f"{nat} 계정인데 기말 잔액이 반대 방향 ({v:,.0f}원)", v)
+                # v3.3: 원인 후보 전표 — 차변·대변을 바꿔 입력했다고 보면 기말 잔액이 정상 방향(0 이상)이 되는 전표
+                side = "credit" if nat == "자산" else "debit"
+                rows = j[(j["account"] == acc) & (j[side] > 0)]
+                cands = sorted(((float(r[side]), str(r["voucher"]), r["date"]) for _, r in rows.iterrows()
+                                if v + 2 * float(r[side]) >= -0.5), key=lambda x: (-x[0], x[1], x[2]))[:3]
+                ev = f"{nat} 계정인데 기말 잔액이 반대 방향 ({v:,.0f}원)"
+                if cands:
+                    ev += " / 원인 후보 전표(반대로 입력했다면 바로잡은 뒤 잔액): " + "; ".join(
+                        f"{vc or '번호 없음'} {d:%Y-%m-%d} {'대변' if side == 'credit' else '차변'} {amt:,.0f}원 → {v + 2 * amt:,.0f}원"
+                        for amt, vc, d in cands)
+                add("A-3", "오류 의심", acc, ev, v)
 
     return {
         "장부": str(ledger), "결산일": f"{cdate:%Y-%m-%d}",
@@ -558,6 +599,14 @@ def main():
     print(f"후보 {len(res['후보'])}건 {dict(cnt)} / 예외 {len(res['정상으로 본 예외'])}건 / "
           f"점검 못 함 {len(res['점검하지 못한 기준'])}건 / 참고 {len(res['데이터 참고사항'])}건")
     print(f"저장: {a.out}")
+    if res["전표 줄 수"] == 0:
+        print("[경고] 읽은 전표가 0줄입니다. 시트·열 연결(형식 파일)이 맞는지 확인하세요. 이 결과는 '오류 없음'이 아닙니다.")
+    for x in res["점검하지 못한 기준"]:
+        if "숫자로 읽지 못한" in x["이유"]:
+            print(f"[경고] {x['이유']}")
+    for t in res["데이터 참고사항"]:
+        if t.startswith(("잔액 불일치", "전표 전체 차변")):
+            print(f"[경고] {t} — 결과를 믿기 어려울 수 있습니다")
 
 
 if __name__ == "__main__":
