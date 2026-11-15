@@ -1,2 +1,3 @@
 run_id,rubric_version,branch,commit,total,scale100,valid,complete,skill_dirty,eligible_for_best
 20261114-124418,1.0,best/enltrhdqnqkdwl-oss,0aeac9c,193,96.5,True,False,False,False
+20261115-124325,1.0,best/enltrhdqnqkdwl-oss,68dee3a,199,99.5,True,True,False,True
