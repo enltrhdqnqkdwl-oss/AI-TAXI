@@ -821,7 +821,7 @@ def main():
         as_of_raw = a.as_of or (info or {}).get("자료 기준일")
         as_of = pd.to_datetime(as_of_raw).date() if as_of_raw else None
         year = int(str(res["결산일"])[:4]) if res.get("결산일") else None
-        c, n, s, ok = run_filings(a.evidence_dir, year, as_of)
+        c, n, s, ok = run_filings(a.evidence_dir, year, as_of, cfg)
         res["후보"] += c
         res["데이터 참고사항"] += n
         res["점검하지 못한 기준"] += s

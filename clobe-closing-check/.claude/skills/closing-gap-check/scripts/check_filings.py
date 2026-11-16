@@ -28,23 +28,39 @@ except (AttributeError, ValueError):
 LAW = {
     "daily": "소득세법 제164조 제1항 단서(일용근로자 근로소득은 지급일이 속하는 달의 다음 달 말일까지) [확인 2026-11-16 세법DB]",
     "simple": "소득세법 제164조의3 제1항(간이지급명세서: 지급일이 속하는 달의 다음 달 말일까지) [확인 2026-11-16 세법DB]",
-    "simple_wage": "소득세법 제164조의3 제1항 제1호(일용근로자가 아닌 근로자의 근로소득). 2026년까지 지급분은 반기 마지막 달의 다음 달 말일까지 제출(부칙 경과규정) [원문 미확인]",
+    "simple_wage": "소득세법 제164조의3 제1항 제1호(일용근로자가 아닌 근로자의 근로소득). 2026년 지급분까지는 반기 마지막 달의 다음 달 말일까지 제출(매월 기준 가산세는 2027년 지급분부터: 법인세법 제75조의7 부칙 제11조 제2항, 2027년 지급분까지 반기 제출 시 가산세 없음: 같은 조 제3항 제1호) [확인 2026-11-16 세법DB]",
     "annual": "소득세법 제164조 제1항(지급명세서: 다음 연도 2월 말일, 사업·근로·퇴직소득은 3월 10일) [확인 2026-11-16 세법DB]",
     "deemed": "소득세법 제164조 제7항(사업소득 간이지급명세서를 내면 그 부분은 지급명세서를 낸 것으로 봄) [확인 2026-11-16 세법DB]",
     "penalty": "법인세법 제75조의7 제1항(지급명세서 미제출 지급금액의 1%, 기한 후 3개월 이내 0.5%. 일용근로소득 지급명세서·간이지급명세서는 0.25%, 기한 후 1개월 이내 0.125%) [확인 2026-11-16 세법DB]",
-    "withhold": "소득세법 제128조 제1항(원천징수세액은 징수일이 속하는 달의 다음 달 10일까지 납부) [원문 미확인]",
-    "local": "지방세법 제103조의13(특별징수한 지방소득세는 다음 달 10일까지 신고·납부) [원문 미확인]",
+    "withhold": "소득세법 제128조 제1항(원천징수세액은 징수일이 속하는 달의 다음 달 10일까지 납부) [확인 2026-11-16 세법DB]",
+    "local": "지방세법 제103조의13 제2항(특별징수한 지방소득세는 징수일이 속하는 달의 다음 달 10일까지 납부) [확인 2026-11-16 세법DB]",
 }
-# 소득코드 → (명세서 종류, 주기, 근거 키, 미제출 가산세율, 기한 후 감면율, 감면 기간(개월))
+# 소득코드 → (명세서 종류, 주기, 근거 키, 가산세 묶음). 가산세율·감경 기간·기한은 config.json thresholds(w_*)에 있다.
 RULES = {
-    "A03": ("일용근로소득 지급명세서", "month", "daily", 0.0025, 0.00125, 1),
-    "A25": ("사업소득 간이지급명세서", "month", "simple", 0.0025, 0.00125, 1),
-    "A01": ("근로소득 간이지급명세서", "half", "simple_wage", 0.0025, 0.00125, 1),
-    "A01Y": ("근로소득 지급명세서", "year_0310", "annual", 0.01, 0.005, 3),
-    "A20": ("퇴직소득 지급명세서", "year_0310", "annual", 0.01, 0.005, 3),
-    "A50": ("이자·배당소득 지급명세서", "year_0228", "annual", 0.01, 0.005, 3),
+    "A03": ("일용근로소득 지급명세서", "month", "daily", "simple"),
+    "A25": ("사업소득 간이지급명세서", "month", "simple", "simple"),
+    "A01": ("근로소득 간이지급명세서", "half", "simple_wage", "simple"),
+    "A01Y": ("근로소득 지급명세서", "year_wage", "annual", "statement"),
+    "A20": ("퇴직소득 지급명세서", "year_wage", "annual", "statement"),
+    "A50": ("이자·배당소득 지급명세서", "year_interest", "annual", "statement"),
 }
 INTEREST_CODES = ("A50", "A60")  # 이자·배당
+HERE = Path(__file__).resolve().parent.parent
+
+
+def thresholds(cfg=None):
+    cfg = cfg or json.loads((HERE / "config.json").read_text(encoding="utf-8"))
+    return cfg["thresholds"]
+
+
+def penalty(T, group):
+    """가산세 묶음 → (미제출 가산세율, 기한 후 감경 가산세율, 감경 기간(개월))"""
+    return (T[f"w_penalty_{group}_rate"], T[f"w_penalty_{group}_late_rate"], T[f"w_penalty_{group}_late_months"])
+
+
+def mmdd(y, text):
+    m, d = (int(x) for x in str(text).split("-"))
+    return date(y, m, d)
 
 
 def month_end(y, m):
@@ -105,16 +121,16 @@ def load(evidence_dir):
     return out
 
 
-def due_date(kind, y, m):
+def due_date(kind, y, m, T):
     if kind == "month":
-        ny, nm = add_months(y, m, 1)
+        ny, nm = add_months(y, m, T["w_due_monthly_after_months"])
         return next_business(month_end(ny, nm))
     if kind == "half":
-        return next_business(date(y, 7, 31) if m <= 6 else date(y + 1, 1, 31))
-    if kind == "year_0310":
-        return next_business(date(y + 1, 3, 10))
-    if kind == "year_0228":
-        return next_business(month_end(y + 1, 2))
+        return next_business(mmdd(y, T["w_due_half_first_mmdd"]) if m <= 6 else mmdd(y + 1, T["w_due_half_second_mmdd"]))
+    if kind == "year_wage":
+        return next_business(mmdd(y + 1, T["w_due_annual_wage_mmdd"]))
+    if kind == "year_interest":
+        return next_business(month_end(y + 1, T["w_due_annual_interest_month"]))
     raise ValueError(kind)
 
 
@@ -131,8 +147,9 @@ def guess_year(withheld):
     return int(max(set(ys), key=ys.count)) if ys else None
 
 
-def run_filings(evidence_dir, year=None, as_of=None):
-    """반환: (후보 목록, 데이터 참고사항, 점검하지 못한 기준, 정상으로 본 예외)"""
+def run_filings(evidence_dir, year=None, as_of=None, cfg=None):
+    """반환: (후보 목록, 데이터 참고사항, 점검하지 못한 기준, 정상으로 본 예외). cfg가 없으면 스킬의 config.json"""
+    T = thresholds(cfg)
     data = load(evidence_dir)
     cands, notes, skipped, ok = [], [], [], []
     if data.get("withheld") is None or data.get("filed") is None:
@@ -164,7 +181,7 @@ def run_filings(evidence_dir, year=None, as_of=None):
     def want(rule_key, y, m, amount):
         name, kind = RULES[rule_key][0], RULES[rule_key][1]
         k = (name, period_label(kind, y, m))
-        x = need.setdefault(k, [rule_key, due_date(kind, y, m), 0, []])
+        x = need.setdefault(k, [rule_key, due_date(kind, y, m, T), 0, []])
         x[2] += amount
         x[3].append(f"{y}-{m:02d}")
 
@@ -187,7 +204,8 @@ def run_filings(evidence_dir, year=None, as_of=None):
         notes.append("사업소득은 간이지급명세서를 내면 연간 지급명세서를 낸 것으로 보므로 따로 보지 않음(" + LAW["deemed"] + ")")
 
     for (name, period), (rk, due, amt, months) in sorted(need.items(), key=lambda kv: (kv[1][1], kv[0])):
-        _, _, law_key, rate, late_rate, grace = RULES[rk]
+        _, _, law_key, group = RULES[rk]
+        rate, late_rate, grace = penalty(T, group)
         months = sorted(set(months))
         where = f"{name} {period}"
         base = f"원천징수이행상황 지급월 {', '.join(months)} 지급액 {amt:,}원, 제출기한 {due:%Y-%m-%d}"
@@ -269,7 +287,7 @@ def run_filings(evidence_dir, year=None, as_of=None):
             if mon not in loc_months:
                 y, m = int(mon[:4]), int(mon[5:])
                 ny, nm = add_months(y, m, 1)
-                due = next_business(date(ny, nm, 10))
+                due = next_business(date(ny, nm, T["w_due_local_day"]))
                 cands.append(_cand("W-3", "지방소득세 특별징수 신고 누락", "누락 의심" if due < as_of else "제출 예정",
                                    f"지방소득세(특별징수) 지급 {mon}",
                                    f"원천세는 지급 {mon}분을 신고·납부했는데 지방세 신고내역에 그 달 특별징수 신고가 없음(기한 {due:%Y-%m-%d})",

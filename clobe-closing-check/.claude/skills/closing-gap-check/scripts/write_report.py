@@ -1,4 +1,4 @@
-"""점검 결과 보고서(엑셀) 작성 스크립트. 검증을 통과해야만 보고서를 만든다.
+"""점검 결과 보고서(엑셀) 작성 스크립트. 검증을 통과해야만 보고서를 만든다. (스킬 v3.6)
 
 사용법:
     python write_report.py <점검후보.json> <검토결과.json> <보고서.xlsx>
@@ -16,6 +16,7 @@
 2. 기준·판정·위치·근거 데이터·금액·근거 문구를 바꾸지 않았다
 3. 검토는 유지/제외 중 하나이고 검토 의견이 비어 있지 않다
 4. 수정분개 제안·검토 의견에 나온 1,000 이상 숫자는 그 후보의 금액 또는 근거 데이터에 있는 숫자여야 한다
+5. 검토 의견은 2문장 이하다(v3.6: 담당자가 바로 읽도록. 세법 효과 설명은 '세법 근거' 칸에 이미 있다)
 """
 import json
 import re
@@ -46,6 +47,12 @@ COLOR = {"누락 의심": "C00000", "오류 의심": "C00000", "중복 의심": 
          "세무 리스크 경고": "C00000", "결산정리 필요": "375623", "제출 예정": "375623", "확인 필요": "B26A00", "정리 필요": "1F4E78"}
 FIXED = ["기준", "오류 유형", "판정", "위치", "근거 데이터", "금액", "회계 근거", "세법 근거"]
 NUM = re.compile(r"\d{1,3}(?:,\d{3})+|\d{4,}")
+MAX_SENTENCES = 2
+SENT_END = re.compile(r"(?<=[.!?])\s+")   # 마침표·물음표 뒤 띄어쓰기에서 문장을 나눈다(0.5%·J0094 같은 숫자 속 점은 안 나뉨)
+
+
+def sentence_count(text):
+    return len([s for s in SENT_END.split(str(text or "").strip()) if s.strip()])
 
 
 def nums(text):
@@ -73,6 +80,9 @@ def validate(orig, rev):
             errs.append(f"{k}: '검토'는 유지/제외 중 하나여야 함 (현재 {b.get('검토')!r})")
         if not str(b.get("검토 의견", "")).strip():
             errs.append(f"{k}: '검토 의견'이 비어 있음")
+        elif sentence_count(b.get("검토 의견")) > MAX_SENTENCES:
+            errs.append(f"{k}: '검토 의견'이 {sentence_count(b.get('검토 의견'))}문장 — {MAX_SENTENCES}문장 이하로 줄일 것"
+                        "(왜 의심하는지 + 담당자가 확인할 것. 세법 효과 설명은 '세법 근거' 칸에 이미 있으니 빼기)")
         allowed = nums(a.get("근거 데이터")) | ({abs(int(a["금액"]))} if a.get("금액") is not None else set())
         for fld in ("수정분개 제안", "검토 의견"):
             extra = {n for n in nums(b.get(fld)) if n >= 1000} - allowed
