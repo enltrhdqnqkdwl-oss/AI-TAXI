@@ -562,3 +562,5 @@ class Generator:
         liab = sum(v for a, v in op.items() if A.nature(a) == "부채")
         op["이월이익잉여금"] = assets - liab - op["자본금"]
         self.L.opening = op
+        # 거래처별 기초 잔액(위하고 형식의 기초잔액 시트가 채권·채무를 거래처마다 한 줄씩 적는다)
+        self.L.opening_parties = {"외상매출금": dict(self.open_ar), "외상매입금": dict(self.open_ap)}

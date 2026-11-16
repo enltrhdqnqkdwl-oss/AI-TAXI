@@ -30,7 +30,10 @@ from generator import Generator     # noqa: E402
 
 FORBIDDEN = ["오류", "함정", "정답", "누락", "중복", "틀린", "잘못", "실수", "미계상", "미설정", "error", "trap", "answer"]
 DEFAULTS = {"업종": "랜덤", "직원수": "랜덤", "연매출": "랜덤", "퇴직연금": "자동", "현실감": "상세",
-            "오류": {"개수": "랜덤"}, "함정": {"개수": "랜덤"}, "고정시험지": False, "시드": None, "시험지명": "", "형식변형": []}
+            "오류": {"개수": "랜덤"}, "함정": {"개수": "랜덤"}, "고정시험지": False, "시드": None, "시험지명": "", "형식변형": [],
+            # 심사 v2.0: "결산 전"이면 결산정리 분개가 없는 장부(plants.PRE_TODO_AUTO 자동으로 심음).
+            # 결산단계표시 False면 회사 정보에 결산 단계를 적지 않는다(탐지 스킬이 스스로 알아채는지 시험)
+            "결산단계": "결산 후", "결산단계표시": True}
 
 
 RANDOM = "랜덤"
@@ -76,6 +79,8 @@ def validate(p):
         raise ValueError("퇴직연금은 자동·DB형·DC형·없음 중 하나여야 합니다.")
     if p["현실감"] not in ("상세", "단순"):
         raise ValueError("현실감은 상세 또는 단순이어야 합니다.")
+    if p["결산단계"] not in ("결산 후", "결산 전"):
+        raise ValueError("결산단계는 '결산 후' 또는 '결산 전'이어야 합니다.")
 
 
 def resolve_seed(p):
@@ -90,12 +95,14 @@ def resolve_seed(p):
     return secrets.randbits(31), "무작위 시드(아래 값을 설계서에 넣으면 똑같이 다시 만들 수 있음)"
 
 
-def build(p, seed):
+def build(p, seed, fmt=None):
     errors, traps, pension = P.select(p, seed)
     profile = {"industry": p["업종"], "employees": p["직원수"], "revenue": p["연매출"],
                "pension": pension, "detail": p["현실감"] == "상세"}
     import random
     gen = Generator(profile, random.Random(f"{seed}-gen"))
+    if p["결산단계"] == "결산 전" and p["결산단계표시"]:
+        gen.L.company["stage"] = "결산 전"
     for pl in errors + traps:
         pl.setup(gen)
     gen.build_operating()
@@ -109,8 +116,9 @@ def build(p, seed):
         pl.inject(L, gen)
     for t in traps:
         t.finish(L, gen)
-    L.number()
-    correct.number()
+    per_day = bool((fmt or {}).get("wehago"))
+    L.number(per_day)
+    correct.number(per_day)
     return gen, L, correct, errors, traps
 
 
@@ -238,7 +246,7 @@ def run_one(raw, out, ymd, version, hide_answers=False):
     seed, seed_why = resolve_seed(p)
     p = resolve_profile(p, seed)
     fmt = F.make_format(p.get("형식변형") or [], random.Random(f"{seed}-format"))
-    gen, L, correct, errors, traps = build(p, seed)
+    gen, L, correct, errors, traps = build(p, seed, fmt)
 
     err_locs = [resolve_locs(pl, L) for pl in errors]
     err_aux = [resolve_locs(pl, L, "aux") for pl in errors]
@@ -279,6 +287,8 @@ def run_one(raw, out, ymd, version, hide_answers=False):
                  ("회사명", L.company["name"]), ("업종", p["업종"]), ("직원 수", p["직원수"]),
                  ("연매출(목표)", f"{p['연매출']:,}"), ("퇴직연금 유형", gen.p["pension"]), ("현실감", p["현실감"]),
                  ("형식 변형", ", ".join(fmt["kinds"]) or "없음(기본 양식)"),
+                 ("결산 단계", p["결산단계"] + ("" if p["결산단계"] == "결산 후" else
+                                            (" (회사 정보에 표시)" if p["결산단계표시"] else " (회사 정보에 표시 안 함)"))),
                  ("계정 이름 바꿈", ", ".join(f"{k}→{v}" for k, v in fmt["synonyms"].items()) or "없음"),
                  ("전표 수", len(L.entries)), ("분개 줄 수", len(view["lines"])),
                  ("설계서(결정 후)", json.dumps(resolved, ensure_ascii=False))]

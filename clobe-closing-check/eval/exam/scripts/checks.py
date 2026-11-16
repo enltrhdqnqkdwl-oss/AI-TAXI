@@ -193,6 +193,13 @@ def check_B5(c, H, X):
         return
     if cond1 and cond2:
         H.append(hit("B-5", locs, f"① 급여 {sal:,}원 지급, 퇴직급여 0원 / ② 퇴직급여충당부채 기말=기초({c.close(prov):,})"))
+        return
+    # 심사 v2.0: 기중에 퇴직금을 충당부채에서 지급(차변)만 하고 당기 설정(대변)이 없으면 ②가 안 맞아도 지적
+    # (클로브 제공 장부 세온정밀에서 확인된 모양. 충당부채가 줄기만 하고 퇴직급여 0원)
+    paid = sum(l["dr"] for l in c.lines if l["account"] == prov)
+    accrued = sum(l["cr"] for l in c.lines if l["account"] == prov)
+    if cond1 and paid > 0 and accrued == 0:
+        H.append(hit("B-5", locs, f"① 급여 {sal:,}원 지급, 퇴직급여 0원 / ④ 퇴직급여충당부채는 기중 지급 {paid:,}원만 있고 당기 설정 없음"))
 
 
 def check_B6(c, H, X):

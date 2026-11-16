@@ -18,6 +18,8 @@
     "clean_industries": ["서비스업", "도소매업"],
     "dc_extra_errors": 2,
     "big": {"직원수": 300, "연매출": 50000000000, "오류": 6},
+    "stage": {"_설명": "심사 v2.0: 결산 전 장부(pre_01 단계 표시, pre_02 표시 없음)·위하고 형식(weh_01, 결산 전)에 함께 심는 진짜 오류 후보와 개수. B-5 기중 지급(b5_01)·지급 후 정상 설정 함정(b5_02)은 run_eval.py build_plans",
+              "real_error_pool": ["B-3", "B-6", "A-1", "A-2", "A-3"], "pre_errors": 2},
     "timeouts_sec": {"generate": 900, "check": 300}
   },
   "limits": {"big_seconds": 30, "normal_median_seconds": 10}

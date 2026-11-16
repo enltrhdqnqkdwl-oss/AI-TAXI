@@ -82,6 +82,12 @@ def auto_checks(f):
         "D10-1": not st["py_compile_errors"] and st["bare_except"] == 0,
         "D10-2": det["same_exact"],
     }
+    stg = f["detection"].get("stage")
+    if stg:   # 심사 v2.0 A11
+        out.update({"A11-1": stg["pre_todo"]["rate"] == 1.0, "A11-2": stg["pre_real"]["rate"] == 1.0,
+                    "A11-3": stg["nostage_noticed"],
+                    "A11-4": stg["post_sets_checked"] > 0 and not stg["false_notice_sets"],
+                    "A11-5": stg["wehago"]["ran_ok"] and stg["wehago"]["rate"] == 1.0})
     if e2e:
         attempts = (e2e.get("progress_log") or {}).get("검증_시도")
         out.update({"C01-2": attempts == 1 and bool(e2e.get("report_files")),
