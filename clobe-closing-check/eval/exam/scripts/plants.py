@@ -46,6 +46,8 @@ PRE_TODO_AUTO = ["B-1", "B-4", "B-5", "B-7", "B-8"]            # 결산 전 장�
 PRE_TODO = {"B-1", "B-2", "B-4", "B-5", "B-7", "B-8", "B-10"}  # 결산 전이면 '할 일'로 보는 기준
 PRE_VERDICT = "결산정리 필요"
 PRE_NO_TRAPS = {"외화기말환산", "부가세결산상계"}
+# 함께 넣을 수 없는 함정 쌍(퇴직연금 유형이 서로 다름: DC형 ↔ DB형·없음). 무작위로 고를 때 같이 뽑지 않는다
+TRAP_EXCLUSIVE = {frozenset(("DC형퇴직연금", "퇴직금지급후설정"))}
 TRAP_ORDER = list(TRAP_NAMES)
 CONFLICTS = {("B-5", "DC형퇴직연금"), ("B-6", "가지급금기중정리"), ("B-3", "선급보험료정상"),
              ("B-7", "서비스업매출원가없음"), ("B-8", "세전손실"), ("B-7", "세전손실"),
@@ -775,7 +777,15 @@ def select(plan, seed):
             n_trap = rng.randint(min(2, len(pool)), min(4, len(pool)))
         if n_trap > len(pool):
             raise ValueError(f"이 오류 조합에서는 함정을 최대 {len(pool)}개까지 넣을 수 있습니다.")
-        traps = [(t, None, None) for t in sorted(rng.sample(pool, n_trap), key=TRAP_ORDER.index)]
+        # 서로 모순되는 함정(퇴직연금 유형이 다름)은 같이 뽑지 않는다 — 하나를 고르면 다른 쪽은 건너뛴다
+        picked = []
+        for t in rng.sample(pool, len(pool)):
+            if len(picked) == n_trap:
+                break
+            if any(frozenset((t, p)) in TRAP_EXCLUSIVE for p in picked):
+                continue
+            picked.append(t)
+        traps = [(t, None, None) for t in sorted(picked, key=TRAP_ORDER.index)]
     for t, _, _ in traps:
         if allowed(t, industry, detail):
             raise ValueError(allowed(t, industry, detail))
