@@ -738,7 +738,19 @@ def run(ledger, cfg, company_info=None):
         acc_dep_moves = sum(debit_sum.get(a, 0) + credit_sum.get(a, 0) for a in all_acc
                             if A["accumulated_depreciation_keyword"] in a)
         # 감가상각(B-1)·대손충당금(B-4)·법인세비용(B-8)이 모두 지적될 때만 알린다. 결산 후 장부에 일부 누락이 섞인 경우와 구분하기 위함.
-        if marks == 0 and acc_dep_moves == 0 and {"B-1", "B-4", "B-8"} <= {f["기준"] for f in findings}:
+        # v3.6 보완(심사 20261116-224043 fmt_02): 세 가지가 모두 빠진 결산 후 장부도 있으므로, 다른 결산정리 흔적
+        # (퇴직급여충당부채 설정, 매출원가 대체, 결산일 부가세 상계, 외화환산)이 하나라도 있으면 알리지 않는다.
+        # 선급비용 대체는 매달 나눠 하는 회사도 많아 결산 흔적으로 보지 않는다.
+        on_close = j[j["date"] == cdate]
+        traces = {
+            "퇴직급여충당부채 설정": sum(credit_sum.get(a, 0) for a in A["retirement_liability"]),
+            "매출원가 대체": dsum(A["cogs"]),
+            "결산일 부가세 상계": pd.to_numeric(on_close.loc[on_close["account"].isin(A["vat_output"]), "debit"],
+                                          errors="coerce").fillna(0).sum(),
+            "외화환산": sum(debit_sum.get(a, 0) + credit_sum.get(a, 0) for a in A["fx_gain_loss"]),
+        }
+        closing_done = [k for k, v in traces.items() if v > 0]
+        if marks == 0 and acc_dep_moves == 0 and not closing_done and {"B-1", "B-4", "B-8"} <= {f["기준"] for f in findings}:
             notes.append("감가상각비·대손충당금·법인세비용 처리가 모두 없음 — 결산정리 전 장부일 수 있음. "
                          "결산 전 장부라면 회사 정보에 \"결산 단계\": \"결산 전\"을 넣어 다시 점검하면 '결산정리 할 일'로 표시됨")
 
