@@ -5,7 +5,8 @@
 
 <결과.json>은 중간 결과라 같은 이름이 있으면 새로 덮어쓴다(원본 장부·보고서는 덮어쓰지 않는다).
 
-판단 기준 v3.4의 13개 기준(결산정리 누락 B-1~B-10, 기록 오류 A-1~A-3)을 데이터 조건으로 점검해
+판단 기준 v3.5의 13개 기준(결산정리 누락 B-1~B-10, 기록 오류 A-1~A-3)을 데이터 조건으로 점검해
+(스킬 v3.5: 위하고처럼 기초잔액만 있는 장부 읽기, 회사 정보 '결산 단계: 결산 전'이면 결산 때 할 일을 '결산정리 필요'로 표시)
 '후보 목록'을 JSON으로 저장한다. 기준 전문은 references/criteria.md, 변경 이력은 CHANGELOG.md. 최종 판단(예외 확인, 설명, 수정분개)은
 SKILL.md 절차에 따라 Claude가 이 결과를 검토해서 한다.
 금액 계산은 모두 이 스크립트가 하고, Claude는 숫자를 직접 계산하지 않는다.
@@ -106,20 +107,98 @@ NAME = {
 }
 
 
+# v3.5 결산 전 모드: 회사 정보의 '결산 단계'가 '결산 전'이면, 결산 때 하는 처리(B 기준 일부)는
+# '누락 의심'이 아니라 '결산정리 필요'(결산 때 할 일)로 바꿔 보여준다. 기록 오류(A 기준)·가지급금(B-6)·
+# 선급비용(B-3)·부가세(B-9)는 결산 전에도 같은 의미라 그대로 둔다.
+STAGE_KEYS = ["결산 단계", "결산단계", "결산 상태"]
+PRE_TODO = {"B-1", "B-2", "B-4", "B-5", "B-7", "B-8", "B-10"}
+PRE_NAME = {
+    "B-1": "감가상각비 계상", "B-2": "미지급비용 계상", "B-4": "대손충당금 설정", "B-5": "퇴직급여 계상",
+    "B-7": "매출원가 대체", "B-8": "법인세비용 계상", "B-10": "외화환산",
+}
+PRE_VERDICT = "결산정리 필요"
+
+
 def merged_config(cfg_path, fmt_path):
     cfg = json.loads(Path(cfg_path).read_text(encoding="utf-8"))
     cfg.setdefault("header_rows", {})
     if fmt_path:
         fmt = json.loads(Path(fmt_path).read_text(encoding="utf-8"))
-        for k in ("sheets", "journal_columns", "balance_columns", "header_rows"):
+        for k in ("sheets", "journal_columns", "balance_columns", "account_columns", "header_rows"):
             if k in fmt:
                 cfg[k] = {**cfg.get(k, {}), **fmt[k]}
         if "company_keys" in fmt:
             cfg["company_keys"].update(fmt["company_keys"])
+        # v3.5: 위하고처럼 기초잔액만 있는 장부를 읽기 위한 설정(형식 파일에만 둔다)
+        for k in ("balances_mode", "voucher_per_day", "nature_map", "nonop_label", "nonop_income_words"):
+            if k in fmt:
+                cfg[k] = fmt[k]
     return cfg
 
 
-def load(ledger, cfg, skipped):
+def norm_nature(label, name, cfg):
+    """장부의 계정 구분 표기를 자산·부채·자본·수익·비용 중 하나로 맞춘다(v3.5)."""
+    label = str(label or "").strip()
+    m = cfg.get("nature_map", {})
+    if label in m:
+        return m[label]
+    if label == cfg.get("nonop_label", "영업외"):
+        return "수익" if any(w in name for w in cfg.get("nonop_income_words", ["수익", "차익", "이익"])) else "비용"
+    for k in ("자산", "부채", "자본", "수익", "비용"):
+        if label.startswith(k):
+            return k
+    return label
+
+
+def load_opening_dc(xl, cfg, skipped, notes):
+    """기초잔액(차변·대변, 거래처별 여러 줄)과 계정과목 시트(구분)로 계정별 잔액 표를 만든다(v3.5).
+    기말 잔액 칸이 없으므로 closing은 비워 두고 run()에서 기초+전표로 계산한다."""
+    sh, hr = cfg["sheets"], cfg["header_rows"]
+    # config.json 기본값(계정 성격·기초·기말 잔액 열)이 섞여 들어오므로 이 형식에서 쓰는 열만 고른다.
+    bc = {k: cfg["balance_columns"][k] for k in ("account", "debit", "credit") if k in cfg["balance_columns"]}
+    ac = {k: v for k, v in cfg.get("account_columns", {}).items() if k in ("account", "nature")}
+    if sh.get("balances") not in xl.sheet_names or sh.get("accounts") not in xl.sheet_names:
+        skipped.append({"기준": "B-1, B-4①, B-5②, B-6, A-3 및 잔액 조건",
+                        "이유": "기초잔액 또는 계정과목 시트가 없어 잔액 기반 점검을 하지 못함"})
+        return None
+    ob = pd.read_excel(xl, sh["balances"], header=hr.get("balances", 0))
+    at = pd.read_excel(xl, sh["accounts"], header=hr.get("accounts", 0))
+    lack = [v for v in bc.values() if v not in ob.columns] + [v for v in ac.values() if v not in at.columns]
+    if lack:
+        skipped.append({"기준": "잔액 기반 점검", "이유": f"기초잔액·계정과목 시트에 열이 없음: {lack}"})
+        return None
+    ob = ob.rename(columns={v: k for k, v in bc.items()})
+    at = at.rename(columns={v: k for k, v in ac.items()})
+    at = at[at["account"].notna()].copy()
+    at["account"] = at["account"].astype(str).str.strip()
+    nat = {}
+    for _, r in at.iterrows():
+        n = norm_nature(r["nature"], r["account"], cfg)
+        if r["account"] in nat and nat[r["account"]] != n:
+            notes.append(f"같은 이름 계정의 구분이 서로 다름: {r['account']} ({nat[r['account']]}, {n}) — 앞의 것으로 봄")
+            continue
+        nat[r["account"]] = n
+    ob = ob[ob["account"].notna()].copy()
+    ob["account"] = ob["account"].astype(str).str.strip()
+    for c in ("debit", "credit"):
+        ob[c] = pd.to_numeric(ob[c], errors="coerce").fillna(0)
+    net = (ob.groupby("account")["debit"].sum() - ob.groupby("account")["credit"].sum()).to_dict()
+    rows = []
+    for acc in sorted(set(nat) | set(net)):
+        n = nat.get(acc, "")
+        if acc not in nat:
+            notes.append(f"기초잔액에 있지만 계정과목 시트에 없는 계정: {acc}")
+        v = net.get(acc, 0)
+        rows.append({"account": acc, "nature": n, "opening": v if n in ("자산", "비용") else -v, "closing": float("nan")})
+    dup = at.groupby("account").size()
+    dup = sorted(dup[dup > 1].index)
+    if dup:
+        notes.append("이름이 같은 계정이 계정코드만 달리 여러 개 있어 이름 기준으로 합쳐 점검함(제조원가·판관비 등): " + ", ".join(dup))
+    notes.append("기말 잔액 칸이 없는 장부라 기말 잔액을 '기초잔액 + 당기 전표'로 계산함")
+    return pd.DataFrame(rows)
+
+
+def load(ledger, cfg, skipped, notes):
     sh, jc, bc, hr = cfg["sheets"], cfg["journal_columns"], cfg["balance_columns"], cfg["header_rows"]
     xl = pd.ExcelFile(ledger)
     if sh["journal"] not in xl.sheet_names:
@@ -150,9 +229,16 @@ def load(ledger, cfg, skipped):
     for c in ("partner", "memo", "voucher"):
         j[c] = j[c].fillna("").astype(str)
     j["account"] = j["account"].astype(str).str.strip()
+    if cfg.get("voucher_per_day"):
+        # v3.5: 위하고처럼 전표번호가 날마다 00001부터 다시 시작하면 날짜를 붙여야 한 전표로 구분된다.
+        nos = [re.sub(r"\.0$", "", v.strip()) for v in j["voucher"]]
+        j["voucher"] = [f"{d:%m%d}-{n.zfill(5)}" if n else "" for d, n in zip(j["date"], nos)]
+        notes.append("전표번호가 날짜별 순번이라 '월일-번호'(예: 1231-50001)로 전표를 구분함")
 
     b = None
-    if sh.get("balances") in xl.sheet_names:
+    if cfg.get("balances_mode") == "opening_dc":
+        b = load_opening_dc(xl, cfg, skipped, notes)
+    elif sh.get("balances") in xl.sheet_names:
         b = pd.read_excel(xl, sh["balances"], header=hr.get("balances", 0))
         lack = [v for v in bc.values() if v not in b.columns]
         if lack:
@@ -186,7 +272,7 @@ def pick(comp, keys):
 
 def run(ledger, cfg, company_info=None):
     skipped, findings, exceptions, notes = [], [], [], []
-    j, b, comp, bad_dates = load(ledger, cfg, skipped)
+    j, b, comp, bad_dates = load(ledger, cfg, skipped, notes)
     if company_info:
         comp.update(company_info)
         notes.append("장부 밖에서 받은 회사 정보를 사용함: " + ", ".join(f"{k}={v}" for k, v in company_info.items()))
@@ -235,6 +321,9 @@ def run(ledger, cfg, company_info=None):
                 closing[acc] = calc
                 continue
             sc = sheet_closing.get(acc, 0)
+            if pd.isna(sc):  # v3.5: 기말 잔액 칸이 없는 장부(위하고 기초잔액) → 기초+전표 계산값을 그대로 쓴다
+                closing[acc] = calc
+                continue
             if is_contra(acc) and abs(alt - sc) <= 0.5:
                 closing[acc] = sc
             else:
@@ -447,6 +536,12 @@ def run(ledger, cfg, company_info=None):
                 f"급여 {sal:,.0f}원 지급, 퇴직급여 0원, 충당부채 변동 없음, 퇴직연금 유형 '{pension or '정보 없음'}'")
             if not pension:
                 skipped.append({"기준": "B-5 예외", "이유": "퇴직연금 유형 정보가 없어 DC형 예외 여부를 판단하지 못함"})
+        elif all(credit_sum.get(a, 0) == 0 for a in rl) and sum(debit_sum.get(a, 0) for a in rl) > 0:
+            # v3.5: 기중에 퇴직금을 충당부채에서 지급(차변)만 하고 당기 설정(대변)이 없는 경우도 설정 누락이다.
+            used = sum(debit_sum.get(a, 0) for a in rl)
+            add("B-5", "확인 필요", ", ".join(rl),
+                f"급여 {sal:,.0f}원 지급, 퇴직급여 0원, 퇴직급여충당부채는 기중 퇴직금 지급(차변) {used:,.0f}원만 있고 "
+                f"당기 설정(대변) 없음, 퇴직연금 유형 '{pension or '정보 없음'}'")
 
     # B-6 가지급금·가수금
     ceo = str(pick(comp, ck["ceo_name"]) or "").strip()
@@ -626,12 +721,72 @@ def run(ledger, cfg, company_info=None):
                     ev += " / 전표 한 건을 반대로 입력한 것으로는 설명되지 않음(금액 오타·전표 누락·여러 건 오류 가능 — 계정 원장 확인)"
                 add("A-3", "오류 의심", acc, ev, v)
 
+    # v3.5 결산 단계: '결산 전'이면 결산 때 할 처리를 '결산정리 필요'로 바꾼다(판단 조건·금액·근거는 그대로).
+    stage_raw = str(pick(comp, ck.get("closing_stage", STAGE_KEYS)) or "").replace(" ", "")
+    pre = stage_raw in ("결산전", "결산정리전", "가결산")
+    if pre:
+        n_pre = 0
+        for f in findings:
+            if f["기준"] in PRE_TODO and (f["판정"] == "누락 의심" or (f["기준"] in ("B-5", "B-8") and f["판정"] == "확인 필요")):
+                f["판정"], f["오류 유형"] = PRE_VERDICT, PRE_NAME[f["기준"]]
+                n_pre += 1
+        notes.append(f"결산 단계 '결산 전'으로 점검함: 결산 때 할 처리 {n_pre}건을 '{PRE_VERDICT}'(결산정리 할 일)로 표시함. "
+                     "기록 오류(A 기준)·가지급금·선급비용·부가세 지적은 결산 전에도 같은 의미라 그대로 둠")
+    else:
+        # 결산 단계를 모를 때: 결산 처리 흔적이 전혀 없으면 결산 전 장부일 수 있다고 알리기만 한다(판정은 바꾸지 않음).
+        marks = dsum(A["depreciation_expense"]) + dsum(A["bad_debt_expense"]) + dsum(A["income_tax_expense"])
+        acc_dep_moves = sum(debit_sum.get(a, 0) + credit_sum.get(a, 0) for a in all_acc
+                            if A["accumulated_depreciation_keyword"] in a)
+        # 감가상각(B-1)·대손충당금(B-4)·법인세비용(B-8)이 모두 지적될 때만 알린다. 결산 후 장부에 일부 누락이 섞인 경우와 구분하기 위함.
+        if marks == 0 and acc_dep_moves == 0 and {"B-1", "B-4", "B-8"} <= {f["기준"] for f in findings}:
+            notes.append("감가상각비·대손충당금·법인세비용 처리가 모두 없음 — 결산정리 전 장부일 수 있음. "
+                         "결산 전 장부라면 회사 정보에 \"결산 단계\": \"결산 전\"을 넣어 다시 점검하면 '결산정리 할 일'로 표시됨")
+
     return {
-        "장부": str(ledger), "결산일": f"{cdate:%Y-%m-%d}",
+        "장부": str(ledger), "결산일": f"{cdate:%Y-%m-%d}", "결산 단계": "결산 전" if pre else (stage_raw or "결산 후(기본)"),
         "전표 줄 수": int(len(j)), "계정 수": int(len(all_acc)),
         "후보": findings, "정상으로 본 예외": exceptions,
         "점검하지 못한 기준": skipped, "데이터 참고사항": notes,
     }
+
+
+WEHAGO_SHEETS = {"분개장", "기초잔액", "계정과목"}
+
+
+def detect_format(ledger):
+    """형식 파일을 안 줬을 때, 위하고 분개장 내보내기(분개장·기초잔액·계정과목 시트)면 formats/wehago.json을 고른다(v3.5)."""
+    try:
+        sheets = set(pd.ExcelFile(ledger).sheet_names)
+    except (OSError, ValueError):
+        return None
+    weh = HERE / "formats" / "wehago.json"
+    return weh if WEHAGO_SHEETS <= sheets and weh.exists() else None
+
+
+def _core_name(s):
+    return re.sub(r"\(주\)|㈜|주식회사|\s", "", str(s or ""))
+
+
+def load_company_info(path, ledger):
+    """회사 정보: JSON 파일, 또는 수임처 기본정보 엑셀(한 줄 = 한 회사, '상호' 열)에서 장부 파일명과 상호가 맞는 줄(v3.5)."""
+    p = Path(path)
+    if p.suffix.lower() not in (".xlsx", ".xls", ".xlsm"):
+        return json.loads(p.read_text(encoding="utf-8"))
+    for _, df in pd.read_excel(p, sheet_name=None, header=None, dtype=str).items():
+        head_i = next((i for i, r in df.iterrows() if "상호" in [str(v).strip() for v in r.values]), None)
+        if head_i is None:
+            continue
+        head = [str(v).strip() for v in df.iloc[head_i].values]
+        rows = [dict(zip(head, r.values)) for _, r in df.iloc[head_i + 1:].iterrows() if pd.notna(r.values[head.index("상호")])]
+        stem = _core_name(Path(ledger).stem)
+        hit = [r for r in rows if _core_name(r["상호"]) and _core_name(r["상호"]) in stem]
+        if len(hit) != 1 and len(rows) == 1:
+            hit = rows
+        if len(hit) != 1:
+            sys.exit(f"[중단] 회사 정보 엑셀에서 장부({Path(ledger).name})와 맞는 회사를 하나로 고르지 못했습니다. "
+                     f"상호 목록: {[r['상호'] for r in rows]} → 장부 파일명에 상호를 넣거나 JSON으로 주세요.")
+        return {k: str(v).strip() for k, v in hit[0].items() if k and k != "nan" and pd.notna(v) and str(v).strip()}
+    sys.exit(f"[중단] 회사 정보 엑셀({p.name})에서 '상호' 열이 있는 표를 찾지 못했습니다.")
 
 
 def main():
@@ -641,11 +796,22 @@ def main():
     ap.add_argument("--format", default=None)
     ap.add_argument("--config", default=str(HERE / "config.json"))
     ap.add_argument("--company-info", default=None,
-                    help='장부에 없는 회사 정보 JSON 파일. 예: {"퇴직연금 유형": "DC형", "대표이사": "홍길동", "결산일": "2026-12-31"}')
+                    help='장부에 없는 회사 정보. JSON 파일(예: {"퇴직연금 유형": "DC형", "대표이사": "홍길동", "결산일": "2026-12-31"}) '
+                         '또는 수임처 기본정보 엑셀(상호 열로 장부 파일명과 맞는 회사를 고름)')
+    ap.add_argument("--stage", default=None, help='결산 단계. 예: "결산 전"(결산정리 전 장부면 결산 때 할 일을 \'결산정리 필요\'로 표시)')
     a = ap.parse_args()
-    cfg = merged_config(a.config, a.format)
-    info = json.loads(Path(a.company_info).read_text(encoding="utf-8")) if a.company_info else None
+    auto_fmt = None
+    if not a.format:
+        auto_fmt = detect_format(a.ledger)
+        if auto_fmt:
+            print(f"[알림] 위하고 분개장 형식으로 보고 {auto_fmt.name}을 사용합니다(--format으로 바꿀 수 있음)")
+    cfg = merged_config(a.config, a.format or auto_fmt)
+    info = load_company_info(a.company_info, a.ledger) if a.company_info else None
+    if a.stage:
+        info = dict(info or {}, **{"결산 단계": a.stage})
     res = run(a.ledger, cfg, info)
+    if auto_fmt:
+        res["데이터 참고사항"].insert(0, f"시트 구성(분개장·기초잔액·계정과목)을 보고 위하고 형식({auto_fmt.name})으로 읽음")
     for i, f in enumerate(res["후보"], 1):
         f["번호"] = f"F-{i:02d}"
     Path(a.out).write_text(json.dumps(res, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
