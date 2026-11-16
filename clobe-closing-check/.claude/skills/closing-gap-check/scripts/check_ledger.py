@@ -5,7 +5,7 @@
 
 <결과.json>은 중간 결과라 같은 이름이 있으면 새로 덮어쓴다(원본 장부·보고서는 덮어쓰지 않는다).
 
-판단 기준 v3.5의 13개 기준(결산정리 누락 B-1~B-10, 기록 오류 A-1~A-3)을 데이터 조건으로 점검해
+판단 기준 v3.6의 13개 기준(결산정리 누락 B-1~B-10, 기록 오류 A-1~A-3)과 원천세 신고자료 점검(W-1~W-3, 증빙 폴더를 줄 때)을 데이터 조건으로 점검해
 (스킬 v3.5: 위하고처럼 기초잔액만 있는 장부 읽기, 회사 정보 '결산 단계: 결산 전'이면 결산 때 할 일을 '결산정리 필요'로 표시)
 '후보 목록'을 JSON으로 저장한다. 기준 전문은 references/criteria.md, 변경 이력은 CHANGELOG.md. 최종 판단(예외 확인, 설명, 수정분개)은
 SKILL.md 절차에 따라 Claude가 이 결과를 검토해서 한다.
@@ -799,6 +799,9 @@ def main():
                     help='장부에 없는 회사 정보. JSON 파일(예: {"퇴직연금 유형": "DC형", "대표이사": "홍길동", "결산일": "2026-12-31"}) '
                          '또는 수임처 기본정보 엑셀(상호 열로 장부 파일명과 맞는 회사를 고름)')
     ap.add_argument("--stage", default=None, help='결산 단계. 예: "결산 전"(결산정리 전 장부면 결산 때 할 일을 \'결산정리 필요\'로 표시)')
+    ap.add_argument("--evidence-dir", default=None,
+                    help="회사 증빙 폴더(신고내역조회·급여대장). 주면 원천세 신고자료(W-1~W-3)도 점검")
+    ap.add_argument("--as-of", default=None, help="자료 기준일 YYYY-MM-DD(없으면 회사 정보 '자료 기준일' → 마지막 신고 접수일)")
     a = ap.parse_args()
     auto_fmt = None
     if not a.format:
@@ -812,6 +815,18 @@ def main():
     res = run(a.ledger, cfg, info)
     if auto_fmt:
         res["데이터 참고사항"].insert(0, f"시트 구성(분개장·기초잔액·계정과목)을 보고 위하고 형식({auto_fmt.name})으로 읽음")
+    if a.evidence_dir:
+        sys.path.insert(0, str(HERE / "scripts"))
+        from check_filings import run_filings   # 같은 scripts 폴더
+        as_of_raw = a.as_of or (info or {}).get("자료 기준일")
+        as_of = pd.to_datetime(as_of_raw).date() if as_of_raw else None
+        year = int(str(res["결산일"])[:4]) if res.get("결산일") else None
+        c, n, s, ok = run_filings(a.evidence_dir, year, as_of)
+        res["후보"] += c
+        res["데이터 참고사항"] += n
+        res["점검하지 못한 기준"] += s
+        res["정상으로 본 예외"] += ok
+        res["증빙 폴더"] = Path(a.evidence_dir).name
     for i, f in enumerate(res["후보"], 1):
         f["번호"] = f"F-{i:02d}"
     Path(a.out).write_text(json.dumps(res, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
