@@ -103,6 +103,10 @@ def build(p, seed, fmt=None):
     gen = Generator(profile, random.Random(f"{seed}-gen"))
     if p["결산단계"] == "결산 전" and p["결산단계표시"]:
         gen.L.company["stage"] = "결산 전"
+    if p["결산단계"] == "결산 전":
+        # 결산 전 장부에는 기말 외화환산(결산정리 분개)이 있을 수 없다. 무작위 외화예금을 끄고,
+        # B-10을 일부러 심을 때만 B10.setup이 다시 켠다(아래 setup이 뒤에 실행됨)
+        gen.opt["fx"] = False
     for pl in errors + traps:
         pl.setup(gen)
     gen.build_operating()
