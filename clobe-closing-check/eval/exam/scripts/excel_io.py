@@ -69,8 +69,115 @@ def used_accounts(L):
     return [a for a in A.ORDER if a in used or L.opening.get(a, 0) or cl[a]], cl
 
 
+def wehago_label(acct, industry=""):
+    """계정 → 위하고 계정과목 시트의 '구분'."""
+    nat = A.nature(acct)
+    if acct in F.WEHAGO_NONOP:
+        return "영업외"
+    if nat == "비용":
+        return "비용(제조)" if industry == "제조업" and "원가" in acct else "비용(판관)"
+    return nat
+
+
+def wehago_nature(label, acct):
+    """'구분' → 계정 성격(읽기용, 탐지 스킬의 wehago 형식과 같은 규칙)."""
+    label = str(label or "")
+    if label == "영업외":
+        return "수익" if any(w in acct for w in ("수익", "차익", "이익")) else "비용"
+    return "비용" if label.startswith("비용") else label
+
+
+def write_wehago(L, path, f):
+    """위하고 분개장 내보내기 모양으로 장부를 쓴다(ledger_format.py의 WEHAGO 설명 참고)."""
+    wb = _new_wb()
+    c = L.company
+    ws = wb.create_sheet(f["journal_sheet"])
+    ws.append(["분개장"])
+    ws.cell(1, 1).font = Font(bold=True, size=12)
+    ws.append([f"회사명 : {c.get('name', '')}"])
+    ws.append([f"기간 : {c.get('period', '')}"])
+    _labels = [lab for _, lab in f["journal_cols"]]
+    ws.append(_labels)
+    for i in range(1, len(_labels) + 1):
+        ws.cell(4, i).font, ws.cell(4, i).fill = BOLD, HEAD_FILL
+    for i, w in enumerate([12, 10, 24, 15, 15, 22, 40], 1):
+        ws.column_dimensions[get_column_letter(i)].width = w
+    r = 4
+    for e in L.sorted_entries():
+        no = int(e.jv.split("-")[1])
+        for l in e.lines:
+            val = {"date": e.date, "jv": no, "account": l.account, "dr": l.dr or None, "cr": l.cr or None,
+                   "party": l.party or None, "memo": l.memo or None}
+            ws.append([val[k] for k, _ in f["journal_cols"]])
+            r += 1
+            ws.cell(r, 1).number_format = F.DATE_FORMAT
+            ws.cell(r, 4).number_format = F.MONEY_FORMAT
+            ws.cell(r, 5).number_format = F.MONEY_FORMAT
+
+    accts, _ = used_accounts(L)
+    code = {a: 101 + i for i, a in enumerate(A.ORDER)}
+
+    # 매입매출장: 부가세가 붙은 거래(매출 = 부가세예수금, 매입 = 부가세대급금)
+    ws = wb.create_sheet(F.WEHAGO_VAT_SHEET)
+    ws.append(F.WEHAGO_VAT_COLUMNS)
+    for e in L.sorted_entries():
+        for kind, acct, side in (("매출", "부가세예수금", "cr"), ("매입", "부가세대급금", "dr")):
+            vat = sum(getattr(l, side) for l in e.lines if l.account == acct)
+            if not vat or any(l.account in ("부가세예수금", "부가세대급금") and getattr(l, "dr" if side == "cr" else "cr")
+                              for l in e.lines):
+                continue     # 부가세 신고·상계 분개는 매입매출장에 넣지 않는다
+            total = e.total()
+            party = next((l.party for l in e.lines if l.party), "")
+            memo = next((l.memo for l in e.lines if l.memo), "")
+            ws.append([e.date, int(e.jv.split("-")[1]), kind, party, total - vat, vat, total, memo])
+            ws.cell(ws.max_row, 1).number_format = F.DATE_FORMAT
+
+    ws = wb.create_sheet(f["account_sheet"])
+    ws.append(F.WEHAGO_ACCOUNT_COLUMNS)
+    ind = c.get("industry", "")
+    for a in accts:
+        ws.append([code[a], a, wehago_label(a, ind)])
+    if ind == "제조업":   # 실제 위하고처럼 제조원가용 같은 이름 계정이 코드만 달리 한 줄 더 있다
+        for k, a in enumerate(x for x in F.WEHAGO_MFG_DUP if x in accts):
+            ws.append([501 + k, a, "비용(제조)"])
+
+    # 거래처: 장부에 나오는 거래처. 외상매출금이 있으면 매출처, 외상매입금이면 매입처
+    ws = wb.create_sheet(F.WEHAGO_PARTY_SHEET)
+    ws.append(F.WEHAGO_PARTY_COLUMNS)
+    kinds = {}
+    for e in L.entries:
+        for l in e.lines:
+            if l.party:
+                k = "매출처" if l.account == "외상매출금" else "매입처" if l.account == "외상매입금" else "기타"
+                if kinds.get(l.party) in (None, "기타"):
+                    kinds[l.party] = k
+    for p in L.opening_parties.get("외상매출금", {}):
+        kinds[p] = "매출처"
+    for p in L.opening_parties.get("외상매입금", {}):
+        kinds.setdefault(p, "매입처")
+    for i, p in enumerate(sorted(kinds), 1):
+        ws.append([f"{i:05d}", p, kinds[p]])
+
+    ws = wb.create_sheet(f["balance_sheet"])
+    ws.append([f"기초잔액 ({c.get('period', '')[:10]})"])
+    ws.append(F.WEHAGO_BALANCE_COLUMNS)
+    for a in accts:
+        v = L.opening.get(a, 0)
+        if not v:
+            continue
+        # 잔액은 성격 기준 부호(+ = 정상 쪽). 차변 성격이 +이거나 대변 성격이 -이면 차변 칸
+        on_debit = (A.nature(a) in A.DEBIT_NATURE) == (v > 0)
+        parts = L.opening_parties.get(a) or {}
+        rows = sorted(parts.items()) if parts and sum(parts.values()) == v else [(None, v)]
+        for party, amt in rows:   # 채권·채무는 실제 위하고처럼 거래처마다 한 줄
+            ws.append([code[a], a, party, abs(amt) if on_debit else None, None if on_debit else abs(amt)])
+    _save(wb, path)
+
+
 def write_ledger(L, path, fmt=None):
     f = _fmt(fmt)
+    if f.get("wehago"):
+        return write_wehago(L, path, f)
     syn = f["synonyms"]
     wb = _new_wb()
     comp_name = L.company.get("name", "")
@@ -78,6 +185,8 @@ def write_ledger(L, path, fmt=None):
         ws = wb.create_sheet(f["company_sheet"])
         _table_head(ws, f"{f['company_sheet']} — {comp_name}" if f["title"] else None, ["항목", "내용"], [16, 70])
         for key, label in F.COMPANY_FIELDS:
+            if key == "stage" and not L.company.get(key):
+                continue
             ws.append([label, L.company.get(key, "")])
 
     ws = wb.create_sheet(f["journal_sheet"])
@@ -116,7 +225,10 @@ def write_ledger(L, path, fmt=None):
 def company_info_json(L):
     """회사 정보 시트를 뺀 변형일 때 장부 옆에 둘 회사 정보(탐지 스킬의 --company-info 형식)."""
     c = L.company
-    return {"퇴직연금 유형": c.get("pension", ""), "대표이사": c.get("ceo", ""), "결산일": c.get("closing_date", "")}
+    out = {"퇴직연금 유형": c.get("pension", ""), "대표이사": c.get("ceo", ""), "결산일": c.get("closing_date", "")}
+    if c.get("stage"):
+        out["결산 단계"] = c["stage"]
+    return out
 
 
 def _to_date(v):
@@ -130,6 +242,8 @@ def _to_date(v):
 def read_ledger(path, fmt=None):
     """장부 파일을 (변형된) 양식대로 읽어 검사용 자료(view)로 만든다. 계정 이름은 안쪽 이름으로 되돌린다."""
     f = _fmt(fmt)
+    if f.get("wehago"):
+        return read_wehago(path, f)
     back = {v: k for k, v in f["synonyms"].items()}
     wb = load_workbook(path, data_only=True, read_only=True)
     comp = {}
@@ -164,6 +278,40 @@ def read_ledger(path, fmt=None):
                                                      "close": int(r["close"] or 0)}
     wb.close()
     return {"lines": lines, "balances": bal, "company": comp}
+
+
+def read_wehago(path, f):
+    """위하고 모양 장부를 검사용 자료(view)로 읽는다. 기말 잔액 = 기초잔액 + 당기 전표(성격 기준)."""
+    wb = load_workbook(path, data_only=True, read_only=True)
+    rows = list(wb[f["journal_sheet"]].iter_rows(values_only=True))
+    head = list(rows[3])
+    idx = {k: head.index(lab) for k, lab in f["journal_cols"]}
+    lines = []
+    for row in rows[4:]:
+        if row is None or all(v is None for v in row):
+            continue
+        r = {k: row[i] for k, i in idx.items()}
+        d = _to_date(r["date"])
+        lines.append({"date": d, "jv": F.wehago_jv(d, r["jv"]), "account": r["account"],
+                      "dr": int(r["dr"] or 0), "cr": int(r["cr"] or 0),
+                      "party": r.get("party") or "", "memo": r.get("memo") or ""})
+    nat = {}
+    for row in list(wb[f["account_sheet"]].iter_rows(values_only=True))[1:]:
+        if row and row[1] and row[1] not in nat:
+            nat[row[1]] = wehago_nature(row[2], row[1])
+    net = {}
+    for row in list(wb[f["balance_sheet"]].iter_rows(values_only=True))[2:]:
+        if row and row[1]:
+            net[row[1]] = net.get(row[1], 0) + int(row[3] or 0) - int(row[4] or 0)
+    wb.close()
+    bal = {}
+    for a in nat:
+        n = nat[a]
+        sign = 1 if n in A.DEBIT_NATURE else -1
+        op = sign * net.get(a, 0)
+        mv = sum(sign * (l["dr"] - l["cr"]) for l in lines if l["account"] == a)
+        bal[a] = {"nature": n, "open": op, "close": op + mv}
+    return {"lines": lines, "balances": bal, "company": {}}
 
 
 def all_text(path):

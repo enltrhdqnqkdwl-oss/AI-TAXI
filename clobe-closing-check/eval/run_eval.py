@@ -144,6 +144,32 @@ def build_plans(seed):
     plans.append(("big", "big_01", {"업종": rng.choice(["도소매업", "제조업"]), "직원수": b["직원수"],
                                     "연매출": b["연매출"], "현실감": "상세",
                                     "오류": {"개수": b["오류"]}, "함정": {"개수": "랜덤"}}))
+    # 심사 v2.0: 기업(클로브)이 준 실제 장부 모양 — 결산 전 장부·위하고 형식·B-5 기중 지급.
+    # 위 시험지의 난수 순서를 바꾸지 않도록 맨 뒤에 붙인다.
+    st = ex["stage"]
+    pool = st["real_error_pool"]
+    # 결산 전 시험지는 모두 클로브가 준 위하고 형식으로 만든다(pre_01·weh_01 단계 표시, pre_02 표시 없음)
+    plans.append(("pre", "pre_01", {"업종": rng.choice(["도소매업", "제조업"]), "현실감": "상세", "결산단계": "결산 전",
+                                    "형식변형": ["위하고"],
+                                    "오류": sorted(rng.sample(pool, st["pre_errors"]), key=ERROR_CODES.index),
+                                    "함정": {"개수": "랜덤"}}))
+    plans.append(("pre_nostage", "pre_02", {"업종": rng.choice(["도소매업", "제조업", "서비스업"]), "현실감": "상세",
+                                            "결산단계": "결산 전", "결산단계표시": False, "형식변형": ["위하고"],
+                                            "오류": sorted(rng.sample(pool, 1), key=ERROR_CODES.index),
+                                            "함정": {"개수": "랜덤"}}))
+    plans.append(("wehago", "weh_01", {"업종": rng.choice(["도소매업", "제조업"]), "현실감": "상세",
+                                       "퇴직연금": rng.choice(["DB형", "없음"]), "결산단계": "결산 전", "형식변형": ["위하고"],
+                                       "오류": sorted(rng.sample(pool, st["pre_errors"]), key=ERROR_CODES.index),
+                                       "함정": {"개수": "랜덤"}}))
+    b5pool = ["B-1", "B-2", "B-3", "B-4", "B-6", "B-8", "A-1", "A-2", "A-3"]
+    plans.append(("b5", "b5_01", {"업종": rng.choice(["도소매업", "제조업", "서비스업"]), "현실감": "상세",
+                                  "퇴직연금": rng.choice(["DB형", "없음"]),
+                                  "오류": [{"번호": "B-5", "방식": "지급만"}] + sorted(rng.sample(b5pool, 1), key=ERROR_CODES.index),
+                                  "함정": {"개수": "랜덤"}}))
+    plans.append(("b5", "b5_02", {"업종": rng.choice(["도소매업", "제조업", "서비스업"]), "현실감": "상세",
+                                  "퇴직연금": rng.choice(["DB형", "없음"]),
+                                  "오류": sorted(rng.sample(b5pool, 1), key=ERROR_CODES.index),
+                                  "함정": [{"종류": "퇴직금지급후설정"}]}))
     for k, (_, name, p) in enumerate(plans):
         p["시험지명"] = name
         p["시드"] = seed + k + 1
@@ -166,7 +192,7 @@ def make_exams(run_dir, seed):
         ledger = next(iter(sorted((out / "장부").glob("*.xlsx"))), None) if (out / "장부").exists() else None
         answer = next(iter(sorted((out / "_정답지").glob("*정답지_*.xlsx"))), None) if (out / "_정답지").exists() else None
         company = next(iter(sorted((out / "장부").glob("*회사정보*.json"))), None) if ledger else None
-        sets.append({"name": name, "group": group, "ok": r["code"] == 0 and ledger is not None and answer is not None,
+        sets.append({"name": name, "group": group, "kinds": list(plan.get("형식변형") or []), "ok": r["code"] == 0 and ledger is not None and answer is not None,
                      "ledger": str(ledger) if ledger else None, "answer": str(answer) if answer else None,
                      "company_info": str(company) if company else None, "gen_sec": r["sec"],
                      "gen_error": None if r["code"] == 0 else last_line(r["out"] + r["err"])})
@@ -181,7 +207,12 @@ def skill_script(name, skill_dir=SKILL):
 def run_skill_on(s, out_json, skill_dir=SKILL):
     args = [PY, skill_script("check_ledger.py", skill_dir), s["ledger"], out_json]
     fmt = None
-    if s["group"] == "format":
+    weh = Path(skill_dir) / "formats" / "wehago.json"
+    is_weh = "위하고" in s.get("kinds", [])
+    if is_weh and weh.exists():
+        # 심사 v2.0: 위하고 형식은 스킬이 형식 파일(formats/wehago.json)을 갖고 있으면 그것으로, 없으면 형식 확인 초안으로
+        args += ["--format", weh]
+    elif s["group"] == "format" or is_weh:
         fmt = Path(out_json).with_name("형식초안.json")
         ri = run([PY, skill_script("inspect_ledger.py", skill_dir), s["ledger"], fmt],
                  timeout=CFG["exam"]["timeouts_sec"]["check"])
@@ -329,6 +360,84 @@ def summarize(graded):
         "per_set": [{"세트": g["_set"], "구분": g["_group"], "심은 오류": g["심은 오류 수"], "찾음": g["찾은 것"],
                      "경보": g["경보 수"], "잘못 경보": g["잘못 경보"], "함정": g["함정 수"],
                      "함정에 속음": g["함정에 속은 수"]} for g in graded],
+    }
+
+
+PRE_VERDICT = "결산정리 필요"
+PRE_NOTICE = re.compile(r"결산\s*(정리)?\s*전")
+POST_GROUPS = ("coverage", "format", "clean", "dc", "big", "b5")
+
+
+def notice_texts(result_path):
+    """점검 결과에서 지적 후보('후보') 밖의 글(데이터 참고사항 등)을 모두 모은다. 결산 단계 값 자체는 뺀다."""
+    res = json.loads(Path(result_path).read_text(encoding="utf-8"))
+    out = []
+
+    def walk(v):
+        if isinstance(v, str):
+            out.append(v)
+        elif isinstance(v, list):
+            for x in v:
+                walk(x)
+        elif isinstance(v, dict):
+            for x in v.values():
+                walk(x)
+    if isinstance(res, dict):
+        for k, v in res.items():
+            if k != "후보" and "결산 단계" not in k and "결산단계" not in k:
+                walk(v)
+    return out
+
+
+def stage_facts(sets):
+    """심사 v2.0 A11: 결산 전 장부·위하고 형식 대응. 정답지의 기대 판정과 결과 파일만 본다."""
+    todo = {"planted": 0, "found": 0, "verdict_ok": 0}
+    real = {"planted": 0, "found": 0, "verdict_ok": 0}
+    issues = []
+    for s in sets:
+        res = (s.get("check") or {}).get("result")
+        if not s["ok"] or s["group"] not in ("pre", "wehago"):
+            continue
+        alarms = alarms_of(res) if res else []
+        for e in read_answer_detail(s["answer"]):
+            box = todo if e["expected"].startswith(PRE_VERDICT) else real
+            box["planted"] += 1
+            hit = next((a for a in alarms if str(a.get("기준", "")).strip() == e["code"]
+                        and G.any_hit(e["pri"] + e["aux"], a.get("위치", ""))), None)
+            if not hit:
+                issues.append({"세트": s["name"], "기준": e["code"], "기대 판정": e["expected"], "결과": "못 찾음"})
+                continue
+            box["found"] += 1
+            allowed = [x.strip() for x in e["expected"].split("또는")] if e["expected"] else []
+            ok = (not allowed) or str(hit.get("판정", "")).strip() in allowed
+            box["verdict_ok"] += ok
+            if not ok:
+                issues.append({"세트": s["name"], "기준": e["code"], "기대 판정": e["expected"],
+                               "결과": f"판정 '{hit.get('판정', '')}'"})
+
+    def noticed(s):
+        res = (s.get("check") or {}).get("result")
+        return bool(res) and any(PRE_NOTICE.search(t) for t in notice_texts(res))
+    nostage = [s for s in sets if s["group"] == "pre_nostage" and s["ok"]]
+    post = [s for s in sets if s["group"] in POST_GROUPS and s.get("check", {}).get("result")]
+    weh = [s for s in sets if "위하고" in s.get("kinds", [])]
+    weh_g = []
+    for s in weh:
+        res = (s.get("check") or {}).get("result")
+        if s["ok"] and res:
+            g = G.grade_one(s["answer"], res)
+            weh_g.append((g["찾은 것"], g["심은 오류 수"]))
+    return {
+        "pre_todo": dict(todo, rate=ratio(todo["verdict_ok"], todo["planted"])),
+        "pre_real": dict(real, rate=ratio(real["verdict_ok"], real["planted"])),
+        "pre_issues": issues,
+        "nostage_sets": [s["name"] for s in nostage],
+        "nostage_noticed": bool(nostage) and all(noticed(s) for s in nostage),
+        "post_sets_checked": len(post),
+        "false_notice_sets": [s["name"] for s in post if noticed(s)],
+        "wehago": {"sets": [s["name"] for s in weh],
+                   "ran_ok": bool(weh) and all((s.get("check") or {}).get("code") == 0 for s in weh),
+                   "rate": ratio(sum(f for f, _ in weh_g), sum(p for _, p in weh_g)) if weh_g else None},
     }
 
 
@@ -562,6 +671,7 @@ def main():
     run_skill(run_dir, sets)
     say("3/5 채점")
     det = summarize(grade_all(sets))
+    det["stage"] = stage_facts(sets)
     say("4/5 재현성·견고성·이식성·안전장치 측정")
     determ = determinism(run_dir, sets)
     robust = robustness(run_dir, sets)
@@ -586,7 +696,9 @@ def main():
                                 "rate": None if not big_g or not big_g["심은 오류"] else round(big_g["찾음"] / big_g["심은 오류"], 4)}},
         "determinism": determ, "robustness": robust, "portability": port, "safety": safe, "static": stat,
         "format_inspect": [{"set": s["name"], **s.get("inspect", {})} for s in fmt_sets],
-        "e2e_sample": next((s["name"] for s in sets if s["group"] == "coverage" and s.get("check", {}).get("result")), None),
+        # 심사 v2.0: E2E는 클로브 실제 장부와 같은 모양(위하고·결산 전, pre_01)으로. 없으면 예전처럼 coverage 세트
+        "e2e_sample": next((s["name"] for g in ("pre", "coverage") for s in sets
+                            if s["group"] == g and s.get("check", {}).get("result")), None),
         "e2e": None,
     }
     (run_dir / "facts.json").write_text(json.dumps(facts, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -595,10 +707,16 @@ def main():
     e2e.mkdir()
     if sample:
         shutil.copy(sample["ledger"], e2e / Path(sample["ledger"]).name)
+        if sample.get("company_info"):
+            shutil.copy(sample["company_info"], e2e / Path(sample["company_info"]).name)
     say("\n[완료] 사실 수집 끝")
     say(f"  심사 폴더: {run_dir}")
     say(f"  B 탐지율 {det['b_rate']} / A 탐지율 {det['a_rate']} / 경보 정확도 {det['precision']} / "
         f"함정 회피 {det['trap_avoid_rate']} / 깨끗한 장부 잘못 경보 {det['clean_false_alarms']}")
+    stg = det["stage"]
+    say(f"  결산 전 할 일 판정 {stg['pre_todo']['rate']} / 결산 전 장부의 진짜 오류 {stg['pre_real']['rate']} / "
+        f"단계 표시 없는 결산 전 알림 {stg['nostage_noticed']} / 결산 후 장부 잘못 알림 {stg['false_notice_sets'] or '없음'} / "
+        f"위하고 실행 {stg['wehago']['ran_ok']}·탐지율 {stg['wehago']['rate']}")
     if sample:
         say(f"  E2E 샘플 장부: {e2e / Path(sample['ledger']).name}  (정답 없음, 진행자가 SKILL.md대로 처리)")
 

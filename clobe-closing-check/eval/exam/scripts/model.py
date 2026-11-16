@@ -48,6 +48,7 @@ class Ledger:
     entries: list = field(default_factory=list)
     opening: dict = field(default_factory=dict)   # 계정 → 기초 잔액(성격 기준 부호)
     company: dict = field(default_factory=dict)
+    opening_parties: dict = field(default_factory=dict)   # 계정 → {거래처: 기초 잔액} (합계는 opening과 같음)
     _next_uid: int = 1
 
     def add(self, d, lines, tag=""):
@@ -101,10 +102,17 @@ class Ledger:
     def sorted_entries(self):
         return sorted(self.entries, key=lambda e: (e.date, e.seq))
 
-    def number(self):
-        """일자순으로 전표번호를 다시 매긴다(심은 위치가 번호로 티 나지 않게)."""
+    def number(self, per_day=False):
+        """일자순으로 전표번호를 다시 매긴다(심은 위치가 번호로 티 나지 않게).
+        per_day=True(위하고 형식): 날짜마다 50001부터 다시 매기고 jv는 '월일-번호'로 둔다."""
+        day, n = None, 0
         for i, e in enumerate(self.sorted_entries(), 1):
-            e.jv = f"{F.JV_PREFIX}{i:0{F.JV_DIGITS}d}"
+            if per_day:
+                n = n + 1 if e.date == day else F.WEHAGO_JV_START
+                day = e.date
+                e.jv = F.wehago_jv(e.date, n)
+            else:
+                e.jv = f"{F.JV_PREFIX}{i:0{F.JV_DIGITS}d}"
 
     def clone(self):
         return copy.deepcopy(self)

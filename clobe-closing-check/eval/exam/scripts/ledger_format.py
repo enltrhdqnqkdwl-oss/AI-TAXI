@@ -17,6 +17,7 @@ COMPANY_FIELDS = [  # (내부 키, 엑셀에 보이는 항목명)
     ("employees", "직원 수"),
     ("pension", "퇴직연금 유형"),
     ("balance_rule", "잔액 표시 기준"),
+    ("stage", "결산 단계"),          # 결산 전 시험지에서만 값이 있고, 값이 없으면 줄을 쓰지 않는다(심사 v2.0)
 ]
 
 JOURNAL_SHEET = "전표"
@@ -67,6 +68,38 @@ def file_name(task, yyyymmdd, version, ext="xlsx"):
 # ── 처음 보는 형식 시험용 변형 ─────────────────────────────────
 # 설계서 "형식변형": ["시트이름", "열이름", "제목줄", "계정동의어", "회사정보빼기"] 또는 "랜덤"
 VARIANT_KINDS = ["시트이름", "열이름", "제목줄", "계정동의어", "회사정보빼기"]
+
+# ── 위하고 내보내기 형식(심사 v2.0) ─────────────────────────────
+# 클로브가 준 실제 장부(위하고 분개장, 2026-11-16)의 모양을 흉내 낸다. 설계서 "형식변형": ["위하고"](단독).
+# - 분개장: 머리 3줄(제목·회사명·기간) 뒤 4행째 머리글. 전표번호는 날짜마다 50001부터 다시 매김
+# - 시트 순서는 실제 파일처럼 분개장·매입매출장·계정과목·거래처·기초잔액
+# - 기초잔액: 제목 1줄 뒤 머리글(계정코드·계정과목·거래처·차변·대변). 외상매출금·외상매입금은 거래처마다 한 줄.
+#   기말 잔액 칸 없음
+# - 매입매출장: 부가세가 붙은 매출·매입 거래 목록(신고·상계 분개는 뺌), 거래처: 거래처코드·거래처명·구분
+# - 계정과목: 계정코드·계정과목·구분(자산/부채/자본/수익/비용(판관)/비용(제조)/영업외).
+#   제조업은 같은 이름 계정(급여·복리후생비)이 제조원가용 코드로 한 줄 더 있다
+# - 회사 정보 시트 없음 → 장부 폴더에 회사정보 JSON
+# 정답지 위치의 전표번호는 '월일-번호'(예: 0114-50001)로 적는다(날짜별 번호라 번호만으로는 전표를 가릴 수 없음).
+WEHAGO = "위하고"
+WEHAGO_JOURNAL_SHEET = "분개장"
+WEHAGO_BALANCE_SHEET = "기초잔액"
+WEHAGO_ACCOUNT_SHEET = "계정과목"
+WEHAGO_JOURNAL_COLUMNS = [("date", "전표일자"), ("jv", "전표번호"), ("account", "계정과목"), ("dr", "차변"),
+                          ("cr", "대변"), ("party", "거래처"), ("memo", "적요")]
+WEHAGO_BALANCE_COLUMNS = ["계정코드", "계정과목", "거래처", "차변", "대변"]
+WEHAGO_ACCOUNT_COLUMNS = ["계정코드", "계정과목", "구분"]
+WEHAGO_VAT_SHEET = "매입매출장"
+WEHAGO_VAT_COLUMNS = ["전표일자", "전표번호", "구분", "거래처", "공급가액", "부가세", "합계", "적요"]
+WEHAGO_PARTY_SHEET = "거래처"
+WEHAGO_PARTY_COLUMNS = ["거래처코드", "거래처명", "구분"]
+WEHAGO_JV_START = 50001
+WEHAGO_NONOP = {"이자비용", "이자수익", "외화환산이익", "외화환산손실", "잡이익", "잡손실", "법인세비용"}
+WEHAGO_MFG_DUP = ["급여", "복리후생비"]
+
+
+def wehago_jv(d, n):
+    """날짜별 전표번호(정수) → 정답지·채점에 쓰는 '월일-번호' 표기."""
+    return f"{d.month:02d}{d.day:02d}-{int(n):05d}"
 SHEET_ALT = {"journal": ["분개장", "일반전표", "전표내역"], "balance": ["합계잔액시산표", "잔액시산표"],
              "company": ["기본정보", "회사개요"]}
 JOURNAL_COL_ALT = {"date": ["전표일자", "거래일자"], "jv": ["전표No", "번호"], "account": ["계정명", "계정과목명"],
@@ -89,7 +122,7 @@ ACCOUNT_SYNONYMS = [
 
 
 def default_format():
-    return {"kinds": [], "company_sheet": COMPANY_SHEET, "journal_sheet": JOURNAL_SHEET,
+    return {"kinds": [], "wehago": False, "company_sheet": COMPANY_SHEET, "journal_sheet": JOURNAL_SHEET,
             "balance_sheet": BALANCE_SHEET, "journal_cols": list(JOURNAL_COLUMNS),
             "balance_cols": list(BALANCE_COLUMNS), "title": False, "drop_company": False, "synonyms": {}}
 
@@ -99,6 +132,14 @@ def make_format(kinds, rng):
     if kinds == "랜덤":
         kinds = sorted(rng.sample(VARIANT_KINDS, rng.randint(2, 4)), key=VARIANT_KINDS.index)
     kinds = list(kinds or [])
+    if WEHAGO in kinds:
+        if kinds != [WEHAGO]:
+            raise ValueError("형식변형 '위하고'는 다른 변형과 함께 쓸 수 없습니다(실제 내보내기 형식 그대로).")
+        f = default_format()
+        f.update({"kinds": kinds, "wehago": True, "journal_sheet": WEHAGO_JOURNAL_SHEET,
+                  "balance_sheet": WEHAGO_BALANCE_SHEET, "account_sheet": WEHAGO_ACCOUNT_SHEET,
+                  "journal_cols": list(WEHAGO_JOURNAL_COLUMNS), "title": True, "drop_company": True})
+        return f
     bad = [k for k in kinds if k not in VARIANT_KINDS]
     if bad:
         raise ValueError(f"형식변형은 {', '.join(VARIANT_KINDS)} 중에서 고르세요: {bad}")

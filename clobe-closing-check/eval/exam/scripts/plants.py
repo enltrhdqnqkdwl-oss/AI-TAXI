@@ -38,17 +38,34 @@ TRAP_NAMES = {
     "주중재구매": ("A-1", "같은 거래처·같은 금액을 같은 주에 두 번 정상 구매(적요 다름, 4일 간격)"),
     "기중취득자산": ("B-1", "기중에 산 비품을 월할로 감가상각"),
     "대손충당금기설정": ("B-4", "대손충당금을 이미 설정해 두고 기말에 부족분만 추가"),
+    "퇴직금지급후설정": ("B-5", "기중에 퇴직금을 충당부채에서 지급하고 기말에 충당부채를 정상 설정"),
 }
+# 결산 전 시험지(심사 v2.0): 결산 때 하는 처리. 설계서 "결산단계": "결산 전"이면 해당되는 것을 모두 심고
+# (결산정리 분개가 아직 없는 장부), 기대 판정을 PRE_VERDICT로 둔다. 단계 표시가 없는 장부면 원래 기대 판정.
+PRE_TODO_AUTO = ["B-1", "B-4", "B-5", "B-7", "B-8"]            # 결산 전 장부에 늘 빠져 있는 처리
+PRE_TODO = {"B-1", "B-2", "B-4", "B-5", "B-7", "B-8", "B-10"}  # 결산 전이면 '할 일'로 보는 기준
+PRE_VERDICT = "결산정리 필요"
+PRE_NO_TRAPS = {"외화기말환산", "부가세결산상계"}
 TRAP_ORDER = list(TRAP_NAMES)
 CONFLICTS = {("B-5", "DC형퇴직연금"), ("B-6", "가지급금기중정리"), ("B-3", "선급보험료정상"),
              ("B-7", "서비스업매출원가없음"), ("B-8", "세전손실"), ("B-7", "세전손실"),
              ("B-9", "부가세결산상계"), ("B-10", "외화기말환산"), ("B-2", "분기이자"),
-             ("B-1", "기중취득자산"), ("B-4", "대손충당금기설정")}
+             ("B-1", "기중취득자산"), ("B-4", "대손충당금기설정"), ("B-5", "퇴직금지급후설정")}
 
 VARIANTS = {"B-2": ["급여", "이자비용"], "B-6": ["가지급금", "가수금"], "A-2": ["수선비", "복리후생비"],
             "B-9": ["1기정리", "기말상계"],
             # B-5: 충당부채 = DB형·없음 회사의 12/31 충당부채 설정 누락 / DC부담금 = DC형 회사의 1년치 부담금(퇴직급여) 누락
-            "B-5": ["충당부채", "DC부담금"]}
+            #      지급만 = 기중 퇴직금을 충당부채에서 지급만 하고 12/31 설정 누락(심사 v2.0, DB형·없음)
+            "B-5": ["충당부채", "DC부담금", "지급만"]}
+
+
+def retire_payout(gen, rng):
+    """기중 퇴직자 1명의 퇴직금을 퇴직급여충당부채에서 지급(정답 장부에도 들어가는 정상 거래)."""
+    emp = rng.choice(gen.employees)
+    amt = int(round(emp["salary"] * emp["years"] / 10)) * 10
+    d = bizday(month_day(rng.randint(3, 10), 25))
+    return gen.je(d, [("퇴직급여충당부채", amt)], [("보통예금", amt)], emp["name"],
+                  f"퇴직금 지급({emp['name']} 퇴사, 근속 {emp['years']}년)", tag="retire_pay"), amt
 
 
 def allowed(code, industry, detail):
@@ -201,7 +218,21 @@ class B4(Plant):
 
 
 class B5(Plant):
+    def prepare(self, gen):
+        if self.variant == "지급만":
+            self.pay, self.paid = retire_payout(gen, self.rng)
+
     def inject(self, L, gen):
+        if self.variant == "지급만":
+            e = L.one("retire_accrual")
+            self.how = (f"{ds(self.pay.date)} 퇴직금 {won(self.paid)}을 퇴직급여충당부채에서 지급했지만 12/31 충당부채 설정"
+                        f"({won(e.total())})을 하지 않음 → 퇴직급여 0원, 충당부채는 줄기만 함(기말≠기초라 '변동 없음' 조건에는 "
+                        f"안 걸림, 퇴직연금 유형: {gen.p['pension']})")
+            self.correct = f"12/31 {jl(e.lines)} (기말 퇴직금 추계액까지 설정)"
+            self.locs = [("acct", "퇴직급여충당부채"), ("acct", "퇴직급여")]
+            self.aux = [("jv", self.pay.uid)]
+            self.remove(L, e)
+            return
         if self.variant == "DC부담금":
             es = [e for e in L.entries if e.tag == "dc_contrib"]
             total = sum(e.total() for e in es)
@@ -642,13 +673,25 @@ class TrapAllowance(Trap):
         self.aux = [("acct", "대손상각비")]
 
 
+class TrapRetirePaid(Trap):
+    def prepare(self, gen):
+        self.pay, self.paid = retire_payout(gen, self.rng)
+
+    def finish(self, L, gen):
+        add = L.one("retire_accrual").total() if L.by_tag("retire_accrual") else 0
+        self.why = (f"{ds(self.pay.date)}에 퇴사자 퇴직금 {won(self.paid)}을 퇴직급여충당부채에서 지급하고, 12/31에 퇴직급여 "
+                    f"{won(add)}으로 충당부채를 다시 설정함 → 정상(판단기준표 B-5 미해당)")
+        self.locs = [("acct", "퇴직급여충당부채")]
+        self.aux = [("acct", "퇴직급여"), ("jv", self.pay.uid)]
+
+
 ERROR_CLASSES = {"B-1": B1, "B-2": B2, "B-3": B3, "B-4": B4, "B-5": B5, "B-6": B6, "B-7": B7, "B-8": B8,
                  "B-9": B9, "B-10": B10, "A-1": A1, "A-2": A2, "A-3": A3}
 TRAP_CLASSES = {"DC형퇴직연금": TrapDC, "정기임차료": TrapRent, "차감계정잔액": TrapContra,
                 "소액수선비": TrapRepair, "가지급금기중정리": TrapSuspense, "선급보험료정상": TrapPrepaid,
                 "서비스업매출원가없음": TrapService, "세전손실": TrapLoss, "부가세결산상계": TrapVat,
                 "외화기말환산": TrapFx, "분기이자": TrapQuarterInterest, "주중재구매": TrapRebuy,
-                "기중취득자산": TrapMidYearAsset, "대손충당금기설정": TrapAllowance}
+                "기중취득자산": TrapMidYearAsset, "대손충당금기설정": TrapAllowance, "퇴직금지급후설정": TrapRetirePaid}
 
 
 # ── 선택 ───────────────────────────────────────────────────
@@ -678,6 +721,21 @@ def select(plan, seed):
     industry, detail = plan["업종"], plan["현실감"] == "상세"
     errs, n_err = _items(plan["오류"], ERROR_ORDER, "오류")
     traps, n_trap = _items(plan["함정"], TRAP_ORDER, "함정")
+    pre = plan.get("결산단계") == "결산 전"
+    pre_vat_auto = False
+    if pre:
+        if errs is None:
+            raise ValueError("결산 전 시험지는 '오류'를 목록으로 지정하세요(결산정리 할 일은 자동으로 들어감).")
+        have = {c for c, _, _ in errs}
+        for c in PRE_TODO_AUTO:
+            if c in have or allowed(c, industry, detail) or (c == "B-5" and pension == "DC형"):
+                continue
+            errs.append((c, None, None))
+        # 결산 전이면 12/31 2기 부가세 상계도 아직 없다(클로브 장부와 같음) → B-9 기말상계 방식으로 뺀다
+        if "B-9" not in have and not allowed("B-9", industry, detail):
+            errs.append(("B-9", "기말상계", None))
+            pre_vat_auto = True
+        errs.sort(key=lambda x: ERROR_ORDER.index(x[0]))
     if errs is None:
         pool = [c for c in ERROR_ORDER if not allowed(c, industry, detail)]
         if n_err == "랜덤":
@@ -702,13 +760,17 @@ def select(plan, seed):
                 raise ValueError(f"B-5 방식 'DC부담금'은 퇴직연금이 DC형이어야 합니다(지정값: {pension}).")
             pension = "DC형"
         elif pension == "DC형":
-            raise ValueError("퇴직연금이 DC형이면 B-5는 방식 'DC부담금'만 심을 수 있습니다(DC형은 충당부채를 잡지 않음).")
+            raise ValueError(f"퇴직연금이 DC형이면 B-5는 방식 'DC부담금'만 심을 수 있습니다(지정 방식: {v}).")
         errs[k] = (c, v, m)
     if traps is None:
         pool = [t for t in TRAP_ORDER if not any((c, t) in CONFLICTS for c in ecodes)
                 and not allowed(t, industry, detail)]
         if pension in ("DB형", "없음"):
             pool = [t for t in pool if t != "DC형퇴직연금"]
+        if pension == "DC형":
+            pool = [t for t in pool if t != "퇴직금지급후설정"]
+        if pre:   # 결산 전 장부에는 결산 때 하는 분개(기말 환산·2기 부가세 상계)가 있을 수 없다
+            pool = [t for t in pool if t not in PRE_NO_TRAPS]
         if n_trap == "랜덤":
             n_trap = rng.randint(min(2, len(pool)), min(4, len(pool)))
         if n_trap > len(pool):
@@ -721,6 +783,10 @@ def select(plan, seed):
             if (c, t) in CONFLICTS:
                 raise ValueError(f"오류 {c}와 함정 '{t}'는 함께 넣을 수 없습니다(같은 계정을 정반대로 다룸).")
     tcodes = {t for t, _, _ in traps}
+    if "퇴직금지급후설정" in tcodes and "DC형퇴직연금" in tcodes:
+        raise ValueError("함정 '퇴직금지급후설정'(DB형·없음)과 'DC형퇴직연금'은 함께 넣을 수 없습니다.")
+    if "퇴직금지급후설정" in tcodes and pension == "DC형":
+        raise ValueError("함정 '퇴직금지급후설정'은 퇴직연금이 DB형 또는 없음이어야 합니다.")
     if "DC형퇴직연금" in tcodes:
         if pension in ("DB형", "없음"):
             raise ValueError(f"함정 'DC형퇴직연금'은 퇴직연금 유형이 DC형이어야 합니다(지정값: {pension}).")
@@ -731,4 +797,12 @@ def select(plan, seed):
         pension = rng.choice(["DB형", "없음"])
     E = [ERROR_CLASSES[c](c, seed, v, m) for c, v, m in errs]
     T = [TRAP_CLASSES[t](t, seed, None, m) for t, _, m in traps]
+    if pre and plan.get("결산단계표시", True):
+        # 회사 정보에 '결산 전'이 적혀 있으면 결산 때 할 처리는 오류가 아니라 할 일 → 기대 판정 '결산정리 필요'
+        for e in E:
+            if e.code in PRE_TODO:
+                e.expected = PRE_VERDICT if e.code != "B-10" else f"{PRE_VERDICT} 또는 확인 필요"
+            elif e.code == "B-9" and pre_vat_auto:
+                # 2기 부가세는 다음 해 1월 확정신고 때 정리하므로 결산 전엔 남아 있는 게 보통 → 할 일 또는 정리 필요
+                e.expected = f"{PRE_VERDICT} 또는 정리 필요"
     return E, T, pension
