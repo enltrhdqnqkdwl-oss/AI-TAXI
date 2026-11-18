@@ -493,7 +493,8 @@ class Generator:
         pt = self.pretax()
         target = -int(self.rev * self.rng.uniform(0.06, 0.09))
         if pt > target:
-            amt = r(pt - target, 100_000)
+            # 모자란 금액이 10만원 단위 반올림으로 0원이 되면 빈 전표가 돼 생성이 실패한다 → 최소 10만원
+            amt = max(r(pt - target, 100_000), 100_000)
             self.expense_bank(bizday(date(YEAR, 11, 27), backward=True), "광고선전비", amt, "(주)온라인애드",
                               "하반기 브랜드 광고 캠페인 집행", unique=False, tag="loss_ad")
 
