@@ -55,10 +55,14 @@ def sentence_count(text):
     return len([s for s in SENT_END.split(str(text or "").strip()) if s.strip()])
 
 
+VOUCHER = re.compile(r"(?<![\d,])\d{4}-\d{5}(?![\d,])|(?<![A-Za-z0-9])[A-Z]\d{3,}(?!\d)")   # 위하고 '월일-번호'·J0123 같은 전표번호
+
+
 def nums(text):
-    """글 속의 금액 숫자. 쉼표 없는 1900~2100 사이 네 자리 숫자는 연도로 보고 뺀다."""
+    """글 속의 금액 숫자. 쉼표 없는 1900~2100 사이 네 자리 숫자는 연도로 보고 뺀다.
+    v3.7: 전표번호(0825-50004, J0094)는 금액이 아니므로 먼저 지운다(의견에 전표를 적었다고 검증에 실패하지 않게)."""
     out = set()
-    for x in NUM.findall(str(text or "")):
+    for x in NUM.findall(VOUCHER.sub(" ", str(text or ""))):
         if "," not in x and len(x) == 4 and 1900 <= int(x) <= 2100:
             continue
         out.add(int(x.replace(",", "")))
