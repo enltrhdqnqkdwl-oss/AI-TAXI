@@ -1,0 +1,44 @@
+{
+  "_설명": "위하고 분개장 내보내기 형식(v3.5). 시트: 분개장(머리 3줄), 매입매출장, 계정과목, 거래처, 기초잔액(머리 1줄). 기말 잔액 칸이 없어 기초잔액(차변·대변, 거래처별 여러 줄) + 당기 전표로 기말을 계산하고, 계정 성격은 계정과목 시트의 '구분'에서 가져온다. 전표번호는 날짜별 순번이라 날짜를 붙여 구분한다. 2026-11-16 클로브 과제1 자료(누리솔루션·바른살림·세온정밀)로 확인.",
+  "sheets": {
+    "journal": "분개장",
+    "balances": "기초잔액",
+    "accounts": "계정과목"
+  },
+  "header_rows": {
+    "journal": 3,
+    "balances": 1,
+    "accounts": 0
+  },
+  "journal_columns": {
+    "date": "전표일자",
+    "voucher": "전표번호",
+    "account": "계정과목",
+    "account_code": "계정코드",
+    "debit": "차변",
+    "credit": "대변",
+    "partner": "거래처",
+    "memo": "적요"
+  },
+  "balance_columns": {
+    "account": "계정과목",
+    "debit": "차변",
+    "credit": "대변"
+  },
+  "account_columns": {
+    "account": "계정과목",
+    "nature": "구분"
+  },
+  "balances_mode": "opening_dc",
+  "voucher_per_day": true,
+  "nature_map": {
+    "자산": "자산",
+    "부채": "부채",
+    "자본": "자본",
+    "수익": "수익",
+    "비용(판관)": "비용",
+    "비용(제조)": "비용"
+  },
+  "nonop_label": "영업외",
+  "nonop_income_words": ["수익", "차익", "이익"]
+}
