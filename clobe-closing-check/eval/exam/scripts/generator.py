@@ -45,7 +45,9 @@ class Generator:
         self.ek = max(1.0, profile["employees"] / 8) ** 0.7
         self.L = Ledger()
         # margin: 목표 세전이익률. 오류·함정이 setup에서 바꿀 수 있다(B-8 오류 → 확실한 이익, 세전손실 함정 → 손실)
-        self.opt = {"opening_allowance": True, "fx": None, "margin": None, "loss": False}
+        # evidence: 급여대장 증빙을 함께 만드는 시험지(심사 v2.1). 부서를 정하고 제조업이면 생산 부서 인건비를 '임금'으로 나눈다
+        self.opt = {"opening_allowance": True, "fx": None, "margin": None, "loss": False, "evidence": False}
+        self.payroll_rows = []
         self.assets = []
         self.card = []
         self.notes = []
@@ -199,6 +201,18 @@ class Generator:
                 if dd <= END:
                     self.je(dd, [("보통예금", supply + v)], [("외상매출금", supply + v)], c, "외상대금 입금")
 
+    def _assign_departments(self):
+        """증빙 시험지: 직원마다 부서를 정한다. 다른 난수에 영향이 없도록 따로 만든 난수를 쓴다."""
+        import random
+        rng = random.Random(f"dept-{self.rev}-{len(self.employees)}-{self.p['industry']}")
+        mfg = self.p["industry"] == "제조업"
+        n = len(self.employees)
+        n_prod = max(1, round(n * 0.6)) if mfg and n >= 2 else 0
+        office = ["관리부", "영업부"] if mfg else ["관리부", "영업부", "개발팀"]
+        for i, e in enumerate(self.employees):
+            e["dept"] = "생산부" if i < n_prod else rng.choice(office)
+            e["no"] = f"E{i + 1:03d}"
+
     def _payroll(self):
         detail = self.detail
         G = self.payroll
@@ -206,9 +220,18 @@ class Generator:
         pension_co = r(G * 0.0475, 10) if detail else 0
         health_co = r(G * 0.0575, 10) if detail else 0
         self.withhold = W
+        prod = 0
+        if self.opt["evidence"]:
+            self._assign_departments()
+            prod = sum(e["salary"] for e in self.employees if e["dept"] == "생산부")
         for m in range(1, 13):
             d = bizday(month_day(m, 25), backward=True)
-            self.je(d, [("급여", G)], [("예수금", W), ("보통예금", G - W)], "", f"{m}월 급여 지급", tag=f"payroll_{m}")
+            wage = [("임금", prod), ("급여", G - prod)] if prod else [("급여", G)]
+            self.je(d, wage, [("예수금", W), ("보통예금", G - W)], "", f"{m}월 급여 지급", tag=f"payroll_{m}")
+            if self.opt["evidence"]:
+                for e in self.employees:
+                    self.payroll_rows.append({"귀속연월": f"{YEAR}-{m:02d}", "지급일": d, "사번": e["no"], "성명": e["name"],
+                                              "부서": e["dept"], "기본급": e["salary"], "식대(비과세)": 0, "지급합계": e["salary"]})
             if detail:
                 prev = f"{m - 1}월분" if m > 1 else "전년 12월분"
                 self.je(bizday(month_day(m, 10)), [("예수금", W), ("세금과공과", pension_co), ("복리후생비", health_co)],

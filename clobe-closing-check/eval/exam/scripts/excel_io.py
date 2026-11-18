@@ -100,22 +100,24 @@ def write_wehago(L, path, f):
     ws.append(_labels)
     for i in range(1, len(_labels) + 1):
         ws.cell(4, i).font, ws.cell(4, i).fill = BOLD, HEAD_FILL
-    for i, w in enumerate([12, 10, 24, 15, 15, 22, 40], 1):
+    for i, w in enumerate([12, 10, 10, 24, 15, 15, 22, 40], 1):
         ws.column_dimensions[get_column_letter(i)].width = w
+    keys = [k for k, _ in f["journal_cols"]]
+    money_cols = [keys.index(k) + 1 for k in ("dr", "cr") if k in keys]
     r = 4
     for e in L.sorted_entries():
         no = int(e.jv.split("-")[1])
         for l in e.lines:
-            val = {"date": e.date, "jv": no, "account": l.account, "dr": l.dr or None, "cr": l.cr or None,
-                   "party": l.party or None, "memo": l.memo or None}
-            ws.append([val[k] for k, _ in f["journal_cols"]])
+            val = {"date": e.date, "jv": no, "code": F.wehago_code(l.account, A.ORDER), "account": l.account,
+                   "dr": l.dr or None, "cr": l.cr or None, "party": l.party or None, "memo": l.memo or None}
+            ws.append([val[k] for k in keys])
             r += 1
             ws.cell(r, 1).number_format = F.DATE_FORMAT
-            ws.cell(r, 4).number_format = F.MONEY_FORMAT
-            ws.cell(r, 5).number_format = F.MONEY_FORMAT
+            for ci in money_cols:
+                ws.cell(r, ci).number_format = F.MONEY_FORMAT
 
     accts, _ = used_accounts(L)
-    code = {a: 101 + i for i, a in enumerate(A.ORDER)}
+    code = {a: F.wehago_code(a, A.ORDER) for a in A.ORDER}
 
     # 매입매출장: 부가세가 붙은 거래(매출 = 부가세예수금, 매입 = 부가세대급금)
     ws = wb.create_sheet(F.WEHAGO_VAT_SHEET)
@@ -292,7 +294,7 @@ def read_wehago(path, f):
             continue
         r = {k: row[i] for k, i in idx.items()}
         d = _to_date(r["date"])
-        lines.append({"date": d, "jv": F.wehago_jv(d, r["jv"]), "account": r["account"],
+        lines.append({"date": d, "jv": F.wehago_jv(d, r["jv"]), "account": r["account"], "code": str(r.get("code") or ""),
                       "dr": int(r["dr"] or 0), "cr": int(r["cr"] or 0),
                       "party": r.get("party") or "", "memo": r.get("memo") or ""})
     nat = {}
@@ -314,6 +316,35 @@ def read_wehago(path, f):
     return {"lines": lines, "balances": bal, "company": {}}
 
 
+PAYROLL_COLUMNS = ["귀속연월", "지급일", "사번", "성명", "부서", "기본급", "식대(비과세)", "지급합계"]
+
+
+def write_payroll(rows, path, company):
+    """증빙: 급여대장(클로브 제공 자료와 같은 시트·열 이름). rows는 바르게 처리한 장부 기준(오류를 심기 전)."""
+    wb = _new_wb()
+    ws = wb.create_sheet("급여대장")
+    _header(ws, PAYROLL_COLUMNS, [10, 12, 8, 10, 10, 13, 12, 13])
+    for x in rows:
+        ws.append([x[k] for k in PAYROLL_COLUMNS])
+        ws.cell(ws.max_row, 2).number_format = F.DATE_FORMAT
+        for ci in (6, 7, 8):
+            ws.cell(ws.max_row, ci).number_format = F.MONEY_FORMAT
+    ws = wb.create_sheet("직원명부")
+    _header(ws, ["사번", "성명", "부서"], [8, 10, 10])
+    seen = set()
+    for x in rows:
+        if x["사번"] not in seen:
+            seen.add(x["사번"])
+            ws.append([x["사번"], x["성명"], x["부서"]])
+    wb.properties.title = f"{company} 급여대장"
+    _save(wb, path)
+
+
+def payroll_view(rows):
+    """검사기(checks.py)용 급여대장 자료: 귀속월·지급월·부서·금액."""
+    return [{"귀속": x["귀속연월"], "지급월": f"{x['지급일']:%Y-%m}", "부서": x["부서"], "금액": x["지급합계"]} for x in rows]
+
+
 def all_text(path):
     wb = load_workbook(path, read_only=True)
     out = [ws.title for ws in wb]
@@ -331,8 +362,8 @@ def view_from_ledger(L):
     lines = []
     for e in L.sorted_entries():
         for l in e.lines:
-            lines.append({"date": e.date, "jv": e.jv, "account": l.account, "dr": l.dr, "cr": l.cr,
-                          "party": l.party, "memo": l.memo})
+            lines.append({"date": e.date, "jv": e.jv, "account": l.account, "code": F.wehago_code(l.account, A.ORDER),
+                          "dr": l.dr, "cr": l.cr, "party": l.party, "memo": l.memo})
     accts, cl = used_accounts(L)
     bal = {a: {"nature": A.nature(a), "open": L.opening.get(a, 0), "close": cl[a]} for a in accts}
     return {"lines": lines, "balances": bal, "company": dict(L.company)}

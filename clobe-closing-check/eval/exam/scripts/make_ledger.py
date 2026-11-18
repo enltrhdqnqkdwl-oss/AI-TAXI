@@ -33,7 +33,9 @@ DEFAULTS = {"업종": "랜덤", "직원수": "랜덤", "연매출": "랜덤", "�
             "오류": {"개수": "랜덤"}, "함정": {"개수": "랜덤"}, "고정시험지": False, "시드": None, "시험지명": "", "형식변형": [],
             # 심사 v2.0: "결산 전"이면 결산정리 분개가 없는 장부(plants.PRE_TODO_AUTO 자동으로 심음).
             # 결산단계표시 False면 회사 정보에 결산 단계를 적지 않는다(탐지 스킬이 스스로 알아채는지 시험)
-            "결산단계": "결산 후", "결산단계표시": True}
+            "결산단계": "결산 후", "결산단계표시": True,
+            # 심사 v2.1: true면 장부 폴더에 급여대장 증빙(급여대장_YYYY_회사.xlsx)을 함께 만든다(E-1·E-2를 심을 수 있음)
+            "증빙": False}
 
 
 RANDOM = "랜덤"
@@ -103,6 +105,8 @@ def build(p, seed, fmt=None):
     gen = Generator(profile, random.Random(f"{seed}-gen"))
     if p["결산단계"] == "결산 전" and p["결산단계표시"]:
         gen.L.company["stage"] = "결산 전"
+    if p["증빙"]:
+        gen.opt["evidence"] = True
     if p["결산단계"] == "결산 전":
         # 결산 전 장부에는 기말 외화환산(결산정리 분개)이 있을 수 없다. 무작위 외화예금을 끄고,
         # B-10을 일부러 심을 때만 B10.setup이 다시 켠다(아래 setup이 뒤에 실행됨)
@@ -137,10 +141,17 @@ def overlap(a, b):
     return bool(set(a) & set(b))
 
 
-def verify(ledger_path, L, correct, errors, traps, err_locs, trap_locs, fmt=None):
+def model_year():
+    from model import YEAR
+    return YEAR
+
+
+def verify(ledger_path, L, correct, errors, traps, err_locs, trap_locs, fmt=None, payroll=None):
     """검증 결과 [(항목, 통과/실패, 내용)]"""
     rows = []
     view = X.read_ledger(ledger_path, fmt)     # 파일에서 다시 읽어 검사한다(탐지 스킬이 보는 그대로)
+    if payroll:
+        view["payroll"] = payroll               # 증빙 시험지: 급여대장(바르게 처리한 장부 기준)
 
     # 1) 전표별 차변=대변
     per = {}
@@ -211,7 +222,10 @@ def verify(ledger_path, L, correct, errors, traps, err_locs, trap_locs, fmt=None
                  " | ".join(f"{h['code']} {h['locations'][:3]} {h['detail']}" for h in extra) or "없음"))
 
     # 5) 정답(바르게 처리한) 장부는 어떤 기준에도 걸리지 않아야 함(판단필요 함정은 제외)
-    ch, _ = checks.run(X.view_from_ledger(correct))
+    cview = X.view_from_ledger(correct)
+    if payroll:
+        cview["payroll"] = payroll
+    ch, _ = checks.run(cview)
     ch = [h for h in ch if not any(h["code"] == rel and overlap(h["locations"], locs) for rel, locs in judged)]
     rows.append(("바르게 처리한 장부(정답 장부)는 기준에 안 걸림", "통과" if not ch else "실패",
                  " | ".join(f"{h['code']} {h['detail']}" for h in ch) or "걸린 것 없음"))
@@ -263,6 +277,9 @@ def run_one(raw, out, ymd, version, hide_answers=False):
              "plan": (adir, F.file_name(F.TASK_PLAN, ymd, version, "json"))}
     if fmt["drop_company"]:
         names["company"] = (ldir, F.file_name(F.TASK_COMPANY, ymd, version, "json"))
+    if p["증빙"]:
+        # 클로브 자료처럼 '급여대장_'으로 시작(탐지 스킬이 증빙 폴더에서 이 이름으로 찾음)
+        names["payroll"] = (ldir, f"급여대장_{model_year()}_{F.CLIENT}_{ymd}_{version}.xlsx")
     clash = [os.path.join(d, n) for d, n in names.values() if os.path.exists(os.path.join(d, n))]
     if clash:
         print(f"[중단] 같은 이름 파일이 이미 있습니다(덮어쓰지 않음): {clash}\n→ --version을 올리거나 다른 폴더를 지정하세요.")
@@ -272,7 +289,8 @@ def run_one(raw, out, ymd, version, hide_answers=False):
     lp = os.path.join(tmp, names["ledger"][1])
     X.write_ledger(L, lp, fmt)
     rows, view = verify(lp, L, correct, errors, traps,
-                        [a + b for a, b in zip(err_locs, err_aux)], [a + b for a, b in zip(trap_locs, trap_aux)], fmt)
+                        [a + b for a, b in zip(err_locs, err_aux)], [a + b for a, b in zip(trap_locs, trap_aux)], fmt,
+                        payroll=X.payroll_view(gen.payroll_rows) if p["증빙"] else None)
     ok = all(r[1] == "통과" for r in rows)
 
     err_info = [{"code": pl.code, "name": pl.name, "variant": pl.variant,
@@ -304,6 +322,8 @@ def run_one(raw, out, ymd, version, hide_answers=False):
     if "company" in names:
         with open(os.path.join(tmp, names["company"][1]), "w", encoding="utf-8") as f:
             json.dump(X.company_info_json(L), f, ensure_ascii=False, indent=2)
+    if "payroll" in names:
+        X.write_payroll(gen.payroll_rows, os.path.join(tmp, names["payroll"][1]), L.company["name"])
 
     n_ok = sum(r[1] == "통과" for r in rows)
     secs = time.time() - t0
