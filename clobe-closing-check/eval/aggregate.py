@@ -88,6 +88,10 @@ def auto_checks(f):
                     "A11-3": stg["nostage_noticed"],
                     "A11-4": stg["post_sets_checked"] > 0 and not stg["false_notice_sets"],
                     "A11-5": stg["wehago"]["ran_ok"] and stg["wehago"]["rate"] == 1.0})
+    ev = f["detection"].get("evidence")
+    if ev:   # 심사 v2.1 A12
+        out.update({"A12-1": ev["e_rate"] == 1.0, "A12-2": ev["ran_ok"] and ev["evidence_passed"],
+                    "A12-3": not ev["false_e_alarms"]})
     if e2e:
         attempts = (e2e.get("progress_log") or {}).get("검증_시도")
         out.update({"C01-2": attempts == 1 and bool(e2e.get("report_files")),

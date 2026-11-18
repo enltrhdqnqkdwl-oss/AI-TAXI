@@ -41,7 +41,7 @@ SKILL = PROJECT / CFG["skill_dir"]
 EXAM = EVAL / "exam" / "scripts"
 RUNS = EVAL / "_runs"
 PY = sys.executable
-ERROR_CODES = ["B-1", "B-2", "B-3", "B-4", "B-5", "B-6", "B-7", "B-8", "B-9", "B-10", "A-1", "A-2", "A-3"]
+ERROR_CODES = ["B-1", "B-2", "B-3", "B-4", "B-5", "B-6", "B-7", "B-8", "B-9", "B-10", "A-1", "A-2", "A-3", "E-1", "E-2"]
 ENV = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1")
 
 
@@ -121,7 +121,7 @@ def build_plans(seed):
     rng = random.Random(f"{seed}-recipe")
     ex = CFG["exam"]
     plans = []
-    codes = ERROR_CODES[:]
+    codes = [c for c in ERROR_CODES if not c.startswith("E")]   # E(증빙)는 급여대장이 있는 ev_* 시험지에만 심는다
     rng.shuffle(codes)
     n = ex["coverage_sets"]
     groups = [codes[i::n] for i in range(n)]
@@ -170,6 +170,16 @@ def build_plans(seed):
                                   "퇴직연금": rng.choice(["DB형", "없음"]),
                                   "오류": sorted(rng.sample(b5pool, 1), key=ERROR_CODES.index),
                                   "함정": [{"종류": "퇴직금지급후설정"}]}))
+    # 심사 v2.1: 증빙(급여대장) 대조. ev_01 제조업·위하고 형식(계정코드)에 E-1·E-2와 다른 오류 1개,
+    # ev_02 비제조업 기본 형식에 E 오류 없이(인건비 잘못 경보 시험). 증빙 시험지에는 B-2를 심지 않는다
+    ev_pool = [c for c in b5pool if c != "B-2"]
+    plans.append(("evidence", "ev_01", {"업종": "제조업", "현실감": "상세", "퇴직연금": rng.choice(["DB형", "없음"]),
+                                        "형식변형": ["위하고"], "증빙": True,
+                                        "오류": ["E-1", "E-2"] + sorted(rng.sample(ev_pool, 1), key=ERROR_CODES.index),
+                                        "함정": {"개수": "랜덤"}}))
+    plans.append(("evidence", "ev_02", {"업종": rng.choice(["도소매업", "서비스업"]), "현실감": "상세", "증빙": True,
+                                        "오류": sorted(rng.sample(ev_pool, 1), key=ERROR_CODES.index),
+                                        "함정": {"개수": "랜덤"}}))
     for k, (_, name, p) in enumerate(plans):
         p["시험지명"] = name
         p["시드"] = seed + k + 1
@@ -189,7 +199,9 @@ def make_exams(run_dir, seed):
         r = run([PY, EXAM / "make_ledger.py", "--plan", pf, "--out", out, "--date",
                  datetime.now().strftime("%Y%m%d"), "--version", "v1.0", "--hide-answers"],
                 timeout=CFG["exam"]["timeouts_sec"]["generate"])
-        ledger = next(iter(sorted((out / "장부").glob("*.xlsx"))), None) if (out / "장부").exists() else None
+        # 증빙(급여대장_*.xlsx)이 같은 폴더에 있으므로 장부 파일만 고른다
+        ledger = next(iter(sorted(p for p in (out / "장부").glob("*.xlsx") if not p.name.startswith("급여대장"))),
+                      None) if (out / "장부").exists() else None
         answer = next(iter(sorted((out / "_정답지").glob("*정답지_*.xlsx"))), None) if (out / "_정답지").exists() else None
         company = next(iter(sorted((out / "장부").glob("*회사정보*.json"))), None) if ledger else None
         sets.append({"name": name, "group": group, "kinds": list(plan.get("형식변형") or []), "ok": r["code"] == 0 and ledger is not None and answer is not None,
@@ -222,6 +234,14 @@ def run_skill_on(s, out_json, skill_dir=SKILL):
             args += ["--format", fmt]
     if s.get("company_info"):
         args += ["--company-info", s["company_info"]]
+    # 심사 v2.1: 증빙 폴더(급여대장)가 있는 시험지는, 스킬이 --evidence-dir를 지원하면 장부 폴더를 넘긴다
+    # (지원하지 않는 스킬은 그대로 실행 — E 오류를 못 찾는 것으로 채점된다)
+    ev_dir = Path(s["ledger"]).parent
+    if any(ev_dir.glob("급여대장*.xlsx")):
+        supports = "--evidence-dir" in skill_script("check_ledger.py", skill_dir).read_text(encoding="utf-8", errors="replace")
+        s["evidence_passed"] = supports
+        if supports:
+            args += ["--evidence-dir", ev_dir]
     return run(args, timeout=CFG["exam"]["timeouts_sec"]["check"])
 
 
@@ -365,7 +385,7 @@ def summarize(graded):
 
 PRE_VERDICT = "결산정리 필요"
 PRE_NOTICE = re.compile(r"결산\s*(정리)?\s*전")
-POST_GROUPS = ("coverage", "format", "clean", "dc", "big", "b5")
+POST_GROUPS = ("coverage", "format", "clean", "dc", "big", "b5", "evidence")
 
 
 def notice_texts(result_path):
@@ -387,6 +407,22 @@ def notice_texts(result_path):
             if k != "후보" and "결산 단계" not in k and "결산단계" not in k:
                 walk(v)
     return out
+
+
+def evidence_facts(sets, graded):
+    """심사 v2.1 A12: 증빙(급여대장) 대조. E 오류 탐지율, 증빙 시험지 실행, E 기준의 잘못 경보(모든 시험지)."""
+    planted = found = 0
+    for g in graded:
+        for c, d in g["기준별"].items():
+            if c.startswith("E"):
+                planted += d["심음"]
+                found += d["찾음"]
+    ev = [s for s in sets if s["group"] == "evidence"]
+    false_e = [dict(m, 세트=g["_set"]) for g in graded for m in g["잘못 경보 목록"] if str(m.get("기준", "")).startswith("E")]
+    return {"sets": [s["name"] for s in ev], "e_planted": planted, "e_found": found, "e_rate": ratio(found, planted),
+            "ran_ok": bool(ev) and all(s["ok"] and (s.get("check") or {}).get("code") == 0 for s in ev),
+            "evidence_passed": bool(ev) and all(s.get("evidence_passed") for s in ev),
+            "false_e_alarms": false_e}
 
 
 def stage_facts(sets):
@@ -420,7 +456,8 @@ def stage_facts(sets):
         return bool(res) and any(PRE_NOTICE.search(t) for t in notice_texts(res))
     nostage = [s for s in sets if s["group"] == "pre_nostage" and s["ok"]]
     post = [s for s in sets if s["group"] in POST_GROUPS and s.get("check", {}).get("result")]
-    weh = [s for s in sets if "위하고" in s.get("kinds", [])]
+    # 증빙 시험지(ev_01)의 E 오류는 A12에서 따로 보므로 A11 위하고 탐지율에서는 뺀다(같은 실수로 두 번 감점되지 않게)
+    weh = [s for s in sets if "위하고" in s.get("kinds", []) and s["group"] != "evidence"]
     weh_g = []
     for s in weh:
         res = (s.get("check") or {}).get("result")
@@ -670,8 +707,10 @@ def main():
     say("2/5 스킬 점검 실행")
     run_skill(run_dir, sets)
     say("3/5 채점")
-    det = summarize(grade_all(sets))
+    graded = grade_all(sets)
+    det = summarize(graded)
     det["stage"] = stage_facts(sets)
+    det["evidence"] = evidence_facts(sets, graded)
     say("4/5 재현성·견고성·이식성·안전장치 측정")
     determ = determinism(run_dir, sets)
     robust = robustness(run_dir, sets)
@@ -717,6 +756,9 @@ def main():
     say(f"  결산 전 할 일 판정 {stg['pre_todo']['rate']} / 결산 전 장부의 진짜 오류 {stg['pre_real']['rate']} / "
         f"단계 표시 없는 결산 전 알림 {stg['nostage_noticed']} / 결산 후 장부 잘못 알림 {stg['false_notice_sets'] or '없음'} / "
         f"위하고 실행 {stg['wehago']['ran_ok']}·탐지율 {stg['wehago']['rate']}")
+    ev = det["evidence"]
+    say(f"  증빙 대조(인건비) 탐지율 {ev['e_rate']} ({ev['e_found']}/{ev['e_planted']}) / 증빙 시험지 실행 {ev['ran_ok']}"
+        f"·증빙 폴더 전달 {ev['evidence_passed']} / E 잘못 경보 {len(ev['false_e_alarms'])}건")
     if sample:
         say(f"  E2E 샘플 장부: {e2e / Path(sample['ledger']).name}  (정답 없음, 진행자가 SKILL.md대로 처리)")
 

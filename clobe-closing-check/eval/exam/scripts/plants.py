@@ -18,10 +18,13 @@ ERROR_NAMES = {
     "B-7": "재고자산·매출원가 대체 누락", "B-8": "법인세비용 미계상", "B-9": "부가세예수금·대급금 미정리",
     "B-10": "외화환산 누락",
     "A-1": "중복 입력", "A-2": "계정과목 분류 오류", "A-3": "비정상 잔액(차변·대변 반대 입력)",
+    "E-1": "인건비 누락(급여대장 대조)", "E-2": "인건비 계정 분류(제조원가·판관비)",
 }
 ERROR_ORDER = ["B-1", "B-2", "B-3", "B-4", "B-5", "B-6", "B-7", "B-8", "B-9", "B-10", "A-1", "A-2", "A-3"]
 # B-8(법인세)은 다른 오류가 끝난 뒤, B-7(매출원가)은 B-8 앞
-INJECT_ORDER = ["A-1", "A-2", "A-3", "B-6", "B-2", "B-3", "B-4", "B-5", "B-1", "B-10", "B-9", "B-7", "B-8"]
+INJECT_ORDER = ["E-1", "E-2", "A-1", "A-2", "A-3", "B-6", "B-2", "B-3", "B-4", "B-5", "B-1", "B-10", "B-9", "B-7", "B-8"]
+# 증빙(급여대장) 대조 오류(심사 v2.1). 무작위 오류 후보(ERROR_ORDER)에는 넣지 않고, 설계서에 "증빙": true와 함께 지정할 때만 심는다
+EVIDENCE_ORDER = ["E-1", "E-2"]
 
 TRAP_NAMES = {
     "DC형퇴직연금": ("B-5", "DC형 퇴직연금만 있어 퇴직급여충당부채가 없음"),
@@ -469,6 +472,44 @@ class B10(Plant):
 
 
 # ── 함정 ────────────────────────────────────────────────────
+class E1(Plant):
+    """급여대장에는 있는데 그 달 급여 전표를 넣지 않음(인건비 누락)."""
+    def setup(self, gen):
+        gen.opt["evidence"] = True
+
+    def inject(self, L, gen):
+        m = self.pick_month(2, 6)
+        e = L.one(f"payroll_{m}")
+        self.how = (f"{m}월 급여 지급 전표({won(e.total())})를 넣지 않음 → 급여대장에는 {m}월분이 있는데 "
+                    f"장부 급여 계정은 {m}월이 0원")
+        self.correct = f"{ds(e.date)} {jl(e.lines)}"
+        self.locs = [("acct", f"급여({YEAR}-{m:02d})")]
+        self.expected = "누락 의심"
+        self.remove(L, e)
+
+
+class E2(Plant):
+    """생산 부서 인건비(임금, 제조원가)를 그 달만 판관비 급여로 처리(계정 분류 잘못)."""
+    def setup(self, gen):
+        gen.opt["evidence"] = True
+
+    def inject(self, L, gen):
+        m = self.pick_month(7, 11)
+        e = L.one(f"payroll_{m}")
+        wage = next(l for l in e.lines if l.account == "임금")
+        office = next(l for l in e.lines if l.account == "급여")
+        before = jl(e.lines)
+        office.dr += wage.dr
+        amt = wage.dr
+        e.lines = [l for l in e.lines if l is not wage]
+        self.changed.add(e.uid)
+        self.how = (f"{m}월 급여 전표에서 생산부 인건비 {won(amt)}을 임금(제조원가) 대신 급여(판관비)로 처리 "
+                    f"→ 급여대장 생산부 지급액과 장부 제조원가 인건비가 그 달만 다름")
+        self.correct = f"{ds(e.date)} {before}"
+        self.locs = [("acct", f"급여({YEAR}-{m:02d})")]
+        self.expected = "확인 필요"
+
+
 class Trap(Plant):
     kind = "함정"
 
@@ -688,7 +729,7 @@ class TrapRetirePaid(Trap):
 
 
 ERROR_CLASSES = {"B-1": B1, "B-2": B2, "B-3": B3, "B-4": B4, "B-5": B5, "B-6": B6, "B-7": B7, "B-8": B8,
-                 "B-9": B9, "B-10": B10, "A-1": A1, "A-2": A2, "A-3": A3}
+                 "B-9": B9, "B-10": B10, "A-1": A1, "A-2": A2, "A-3": A3, "E-1": E1, "E-2": E2}
 TRAP_CLASSES = {"DC형퇴직연금": TrapDC, "정기임차료": TrapRent, "차감계정잔액": TrapContra,
                 "소액수선비": TrapRepair, "가지급금기중정리": TrapSuspense, "선급보험료정상": TrapPrepaid,
                 "서비스업매출원가없음": TrapService, "세전손실": TrapLoss, "부가세결산상계": TrapVat,
@@ -721,7 +762,14 @@ def select(plan, seed):
     rng = random.Random(f"{seed}-select")
     pension = plan["퇴직연금"]
     industry, detail = plan["업종"], plan["현실감"] == "상세"
-    errs, n_err = _items(plan["오류"], ERROR_ORDER, "오류")
+    errs, n_err = _items(plan["오류"], ERROR_ORDER + EVIDENCE_ORDER, "오류")
+    ev_codes = [c for c, _, _ in (errs or []) if c in EVIDENCE_ORDER]
+    if ev_codes and not plan.get("증빙"):
+        raise ValueError(f"{ev_codes}는 급여대장 증빙을 만드는 시험지(\"증빙\": true)에서만 심을 수 있습니다.")
+    if "E-2" in ev_codes and industry != "제조업":
+        raise ValueError("E-2(제조원가·판관비 인건비 분류)는 제조업 시험지에서만 심을 수 있습니다.")
+    if plan.get("증빙") and any(c == "B-2" for c, _, _ in (errs or [])):
+        raise ValueError("증빙 시험지에는 B-2를 심지 않습니다(12월 급여를 다음 해에 주는 상황이 급여대장과 엇갈림).")
     traps, n_trap = _items(plan["함정"], TRAP_ORDER, "함정")
     pre = plan.get("결산단계") == "결산 전"
     pre_vat_auto = False

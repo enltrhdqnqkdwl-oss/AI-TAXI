@@ -49,6 +49,7 @@ VERDICT = {
     "B-1": "누락 의심", "B-2": "누락 의심", "B-3": "확인 필요", "B-4": "누락 의심", "B-5": "확인 필요",
     "B-6": "정리 필요", "A-1": "중복 의심", "A-2": "확인 필요", "A-3": "오류 의심",
     "B-7": "누락 의심", "B-8": "확인 필요", "B-9": "누락 의심", "B-10": "확인 필요",
+    "E-1": "누락 의심", "E-2": "확인 필요",
 }
 
 
@@ -324,8 +325,39 @@ def check_B10(c, H, X):
         X.append({"code": "B-10", "locations": fx + CFG["fx_gain_loss"], "reason": "기준 미해당: 기말 외화환산 기록 있음"})
 
 
+def check_E(c, H, X):
+    """심사 v2.1 증빙 대조: 급여대장(view['payroll'])과 장부 급여 계정을 지급월마다 맞춘다.
+    E-1 합계가 다름(장부 0원이면 누락 의심), E-2 합계는 같은데 생산 부서 인건비가 제조원가(5로 시작하는 계정코드)와 다름."""
+    pay = c.v.get("payroll") or []
+    if not pay:
+        return
+    sal = set(CFG["salary_accounts"])
+    led, mfg = defaultdict(int), defaultdict(int)
+    for l in c.lines:
+        if l["account"] in sal:
+            m = f"{l['date']:%Y-%m}"
+            led[m] += l["dr"]
+            if str(l.get("code") or "").startswith("5"):
+                mfg[m] += l["dr"]
+    by, prod = defaultdict(int), defaultdict(int)
+    for p in pay:
+        by[p["지급월"]] += p["금액"]
+        if "생산" in p["부서"]:
+            prod[p["지급월"]] += p["금액"]
+    e1 = set()
+    for m, g in sorted(by.items()):
+        if led[m] != g:
+            e1.add(m)
+            H.append(hit("E-1", [f"급여({m})"], f"급여대장 {m} 지급합계 {g:,}원, 장부 급여 계정 {led[m]:,}원",
+                         None if led[m] == 0 else "확인 필요"))
+    if any(l.get("code") for l in c.lines):
+        for m, p in sorted(prod.items()):
+            if m not in e1 and mfg[m] != p:
+                H.append(hit("E-2", [f"급여({m})"], f"급여대장 {m} 생산 부서 {p:,}원, 장부 제조원가 급여 계정 {mfg[m]:,}원"))
+
+
 ALL = [check_B1, check_B2, check_B3, check_B4, check_B5, check_B6, check_B7, check_B8, check_B9, check_B10,
-       check_A1, check_A2, check_A3]
+       check_A1, check_A2, check_A3, check_E]
 
 
 def run(view):
