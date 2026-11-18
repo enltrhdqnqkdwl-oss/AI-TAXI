@@ -14,5 +14,13 @@
     "commit": "66341dc",
     "branch": "best/ehcho07",
     "report": "scores\\ehcho07\\runs\\20261116-230800_200.md"
+  },
+  "2.1": {
+    "total": 200,
+    "scale100": 100.0,
+    "run_id": "20261119-023844",
+    "commit": "72acc8c",
+    "branch": "best/ehcho07",
+    "report": "scores\\ehcho07\\runs\\20261119-023844_200.md"
   }
 }
