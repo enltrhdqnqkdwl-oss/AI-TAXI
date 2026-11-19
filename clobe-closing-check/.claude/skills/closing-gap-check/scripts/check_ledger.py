@@ -5,7 +5,7 @@
 
 <결과.json>은 중간 결과라 같은 이름이 있으면 새로 덮어쓴다(원본 장부·보고서는 덮어쓰지 않는다).
 
-판단 기준 v3.8의 13개 기준(결산정리 누락 B-1~B-10, 기록 오류 A-1~A-3)과 증빙 대조(원천세 신고자료 W-1~W-3, 인건비 E-1·E-2 — 증빙 폴더를 줄 때)을 데이터 조건으로 점검해
+판단 기준 v3.9의 13개 기준(결산정리 누락 B-1~B-10, 기록 오류 A-1~A-3), 계정 체크리스트(K-1~K-3, check_accounts.py)와 증빙 대조(원천세 신고자료 W-1~W-3, 인건비 E-1·E-2 — 증빙 폴더를 줄 때)을 데이터 조건으로 점검해
 (스킬 v3.5: 위하고처럼 기초잔액만 있는 장부 읽기, 회사 정보 '결산 단계: 결산 전'이면 결산 때 할 일을 '결산정리 필요'로 표시)
 '후보 목록'을 JSON으로 저장한다. 기준 전문은 references/criteria.md, 변경 이력은 CHANGELOG.md. 최종 판단(예외 확인, 설명, 수정분개)은
 SKILL.md 절차에 따라 Claude가 이 결과를 검토해서 한다.
@@ -119,6 +119,7 @@ PRE_NAME = {
 }
 PRE_VERDICT = "결산정리 필요"
 LAST_JOURNAL = None   # 마지막으로 읽은 전표(check_payroll.py 인건비 대조에 넘김)
+LAST_CONTEXT = None   # v3.9: 계정 체크리스트(check_accounts.py)에 넘기는 전표·계정 성격·회사 정보
 
 
 def merged_config(cfg_path, fmt_path):
@@ -132,7 +133,7 @@ def merged_config(cfg_path, fmt_path):
         if "company_keys" in fmt:
             cfg["company_keys"].update(fmt["company_keys"])
         # v3.5: 위하고처럼 기초잔액만 있는 장부를 읽기 위한 설정(형식 파일에만 둔다)
-        for k in ("balances_mode", "voucher_per_day", "nature_map", "nonop_label", "nonop_income_words"):
+        for k in ("balances_mode", "voucher_per_day", "nature_map", "nonop_label", "nonop_income_words", "vat_book"):
             if k in fmt:
                 cfg[k] = fmt[k]
     return cfg
@@ -756,8 +757,9 @@ def run(ledger, cfg, company_info=None):
             notes.append("감가상각비·대손충당금·법인세비용 처리가 모두 없음 — 결산정리 전 장부일 수 있음. "
                          "결산 전 장부라면 회사 정보에 \"결산 단계\": \"결산 전\"을 넣어 다시 점검하면 '결산정리 할 일'로 표시됨")
 
-    global LAST_JOURNAL   # v3.7: --evidence-dir 인건비 대조(check_payroll.py)가 같은 전표를 다시 읽지 않도록
+    global LAST_JOURNAL, LAST_CONTEXT   # v3.7: --evidence-dir 인건비 대조(check_payroll.py)가 같은 전표를 다시 읽지 않도록
     LAST_JOURNAL = j
+    LAST_CONTEXT = {"journal": j, "nature": nature, "comp": comp, "ledger": ledger}
     return {
         "장부": str(ledger), "결산일": f"{cdate:%Y-%m-%d}", "결산 단계": "결산 전" if pre else (stage_raw or "결산 후(기본)"),
         "전표 줄 수": int(len(j)), "계정 수": int(len(all_acc)),
@@ -850,6 +852,15 @@ def main():
         res["데이터 참고사항"] += n
         res["점검하지 못한 기준"] += s
         res["정상으로 본 예외"] += ok
+    # v3.9 계정별 체크리스트(K-1~K-3, 자료 요청): 증빙 폴더가 없어도 장부만으로 돈다
+    sys.path.insert(0, str(HERE / "scripts"))
+    from check_accounts import run_accounts
+    c, n, s, ok, rq = run_accounts(LAST_CONTEXT, cfg)
+    res["후보"] += c
+    res["데이터 참고사항"] += n
+    res["점검하지 못한 기준"] += s
+    res["정상으로 본 예외"] += ok
+    res["자료 요청"] = rq
     for i, f in enumerate(res["후보"], 1):
         f["번호"] = f"F-{i:02d}"
     Path(a.out).write_text(json.dumps(res, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
