@@ -1,4 +1,4 @@
-"""점검 결과 보고서(엑셀) 작성 스크립트. 검증을 통과해야만 보고서를 만든다. (스킬 v3.7)
+"""점검 결과 보고서(엑셀) 작성 스크립트. 검증을 통과해야만 보고서를 만든다. (스킬 v3.8)
 
 사용법:
     python write_report.py <점검후보.json> <검토결과.json> <보고서.xlsx>
@@ -49,6 +49,20 @@ FIXED = ["기준", "오류 유형", "판정", "위치", "근거 데이터", "금
 NUM = re.compile(r"\d{1,3}(?:,\d{3})+|\d{4,}")
 MAX_SENTENCES = 2
 SENT_END = re.compile(r"(?<=[.!?])\s+")   # 마침표·물음표 뒤 띄어쓰기에서 문장을 나눈다(0.5%·J0094 같은 숫자 속 점은 안 나뉨)
+
+
+def timing(f, pre):
+    """v3.8: 지적 사항을 언제 처리하는지. 판정은 바꾸지 않고 처리 시점만 나눠 보여 준다."""
+    v = f["판정"]
+    if v == "결산정리 필요":
+        return "결산 때"
+    if v == "제출 예정":
+        return "제출 기한 전"
+    if f["기준"] == "B-9" and pre:
+        return "2기 확정신고 뒤"   # 결산 전에는 제2기 확정신고(다음 해 1월 25일) 전이라 잔액이 남아 있는 게 보통이다
+    if v == "정리 필요":
+        return "결산 때"
+    return "지금 확인"
 
 
 def sentence_count(text):
@@ -157,6 +171,11 @@ def main():
     by = dict(sorted(by.items(), key=lambda kv: PRIORITY.get(kv[0], 9)))
     code_text = ", ".join(f"{c} {by_code[c]}건" for c in CODE_ORDER if c in by_code) or "없음"
     pre = rev.get("결산 단계") == "결산 전"
+    by_when = {}
+    for f in keep:
+        by_when[timing(f, pre)] = by_when.get(timing(f, pre), 0) + 1
+    when_text = (", ".join(f"{k} {by_when[k]}건" for k in ("지금 확인", "제출 기한 전", "결산 때", "2기 확정신고 뒤")
+                           if k in by_when) or "없음") + " — 지적 사항 시트 '처리 시점' 열로 거를 수 있음. '근거 금액'은 지적의 근거가 된 잔액·합계이며 고칠 금액이 아님"
     stage_text = ("결산 전 — 결산정리 전 장부로 점검함. 판정이 '결산정리 필요'인 항목은 오류가 아니라 결산 때 해야 할 처리 목록이며, "
                   "수정분개 제안은 결산정리분개 초안입니다(금액은 상각·평가·실사 후 확정)." if pre
                   else f"{rev.get('결산 단계', '결산 후(기본)')} — 결산을 마친 장부로 보고 점검함")
@@ -166,6 +185,7 @@ def main():
         ("전표 줄 수 / 계정 수", f"{rev['전표 줄 수']} / {rev['계정 수']}"),
         ("지적 사항 (판정별)", f"{len(keep)}건 " + (", ".join(f"{k} {v}건" for k, v in by.items()) if by else "")),
         ("지적 사항 (기준별)", code_text),
+        ("지적 사항 (처리 시점별)", when_text),
         ("보는 순서", "지적 사항 시트는 우선순위 1(누락·오류·중복 의심) → 2(세무 리스크" + (", 결산정리 필요" if pre else "")
          + (", 제출 예정" if any(f["판정"] == "제출 예정" for f in keep) else "")
          + ") → 3(확인 필요) → 4(정리 필요) 순으로 정렬돼 있습니다."),
@@ -191,8 +211,10 @@ def main():
         a.border = b.border = BORDER
 
     w = wb.create_sheet("지적 사항")
-    hd = ["우선순위", "번호", "기준", "오류 유형", "판정", "위치", "근거 데이터", "금액", "검토 의견", "수정분개 제안",
-          "참고 자료", "회계 근거", "세법 근거", "담당자 확인", "담당자 메모"]
+    # v3.8: '금액'은 고칠 금액이 아니라 지적의 근거가 된 잔액·합계라 '근거 금액'으로 부른다.
+    #       '처리 시점'으로 지금 바로잡을 것과 결산 때·신고 뒤에 할 것을 나눈다.
+    hd = ["우선순위", "번호", "기준", "오류 유형", "판정", "처리 시점", "위치", "근거 데이터", "근거 금액", "검토 의견",
+          "수정분개 제안", "참고 자료", "회계 근거", "세법 근거", "담당자 확인", "담당자 메모"]
 
     def ref_text(f):
         v = str(f.get("참고 자료", "") or "").strip()
@@ -200,21 +222,21 @@ def main():
             return v
         return "미조회" if f["판정"] == "확인 필요" else ""
 
-    rows = [[PRIORITY_LABEL.get(PRIORITY.get(f["판정"], 9), "-"), f["번호"], f["기준"], f["오류 유형"], f["판정"], f["위치"],
-             f["근거 데이터"], f.get("금액"), f.get("검토 의견", ""), f.get("수정분개 제안", f["바른 처리 예"]), ref_text(f),
-             f["회계 근거"], f["세법 근거"], "", ""] for f in keep]
-    table(w, hd, rows, [9, 7, 7, 18, 13, 26, 44, 14, 40, 36, 34, 30, 34, 11, 24])
+    rows = [[PRIORITY_LABEL.get(PRIORITY.get(f["판정"], 9), "-"), f["번호"], f["기준"], f["오류 유형"], f["판정"],
+             timing(f, pre), f["위치"], f["근거 데이터"], f.get("금액"), f.get("검토 의견", ""),
+             f.get("수정분개 제안", f["바른 처리 예"]), ref_text(f), f["회계 근거"], f["세법 근거"], "", ""] for f in keep]
+    table(w, hd, rows, [9, 7, 7, 18, 13, 16, 26, 44, 14, 40, 36, 34, 30, 34, 11, 24])
     yellow = PatternFill("solid", fgColor="FFF2CC")
     for r in range(2, len(rows) + 2):
         c = w.cell(row=r, column=5)
         c.font = Font(name=FONT, size=10, bold=True, color=COLOR.get(c.value, "000000"))
-        w.cell(row=r, column=14).fill = yellow
         w.cell(row=r, column=15).fill = yellow
+        w.cell(row=r, column=16).fill = yellow
     if rows:
         dv = DataValidation(type="list", formula1='"맞음,오탐,보류"', allow_blank=True)
         w.add_data_validation(dv)
-        dv.add(f"N2:N{len(rows) + 1}")
-        w.auto_filter.ref = f"A1:O{len(rows) + 1}"
+        dv.add(f"O2:O{len(rows) + 1}")
+        w.auto_filter.ref = f"A1:P{len(rows) + 1}"
 
     def or_none(rows_, width, text):
         """v3.4: 비어 있는 시트에도 '해당 없음' 한 줄을 넣어, 빈 시트가 '확인 안 함'인지 '해당 없음'인지 구분되게 한다."""
