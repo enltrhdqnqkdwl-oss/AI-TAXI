@@ -31,7 +31,7 @@ from openpyxl.styles import Alignment, Font, PatternFill    # noqa: E402
 
 import ledger_format as F                                   # noqa: E402
 
-CODE = re.compile(r"^[ABEK]-\d{1,2}$")   # E: 증빙 대조(심사 v2.1), K: 계정 체크리스트(심사 v2.2)
+CODE = re.compile(r"^[ABE]-\d{1,2}$")   # E: 증빙 대조(심사 v2.1)
 WORD = re.compile(r"[0-9A-Za-z가-힣]")
 
 

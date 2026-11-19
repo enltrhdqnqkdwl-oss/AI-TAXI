@@ -35,9 +35,7 @@ DEFAULTS = {"업종": "랜덤", "직원수": "랜덤", "연매출": "랜덤", "�
             # 결산단계표시 False면 회사 정보에 결산 단계를 적지 않는다(탐지 스킬이 스스로 알아채는지 시험)
             "결산단계": "결산 후", "결산단계표시": True,
             # 심사 v2.1: true면 장부 폴더에 급여대장 증빙(급여대장_YYYY_회사.xlsx)을 함께 만든다(E-1·E-2를 심을 수 있음)
-            "증빙": False,
-            # 심사 v2.2: true면 계정 체크리스트 오류(K-1·K-2)와 함정(경조금20만이하)을 심을 수 있고, 검사기가 K 기준도 본다
-            "계정점검": False}
+            "증빙": False}
 
 
 RANDOM = "랜덤"
@@ -148,13 +146,12 @@ def model_year():
     return YEAR
 
 
-def verify(ledger_path, L, correct, errors, traps, err_locs, trap_locs, fmt=None, payroll=None, kcheck=False):
+def verify(ledger_path, L, correct, errors, traps, err_locs, trap_locs, fmt=None, payroll=None):
     """검증 결과 [(항목, 통과/실패, 내용)]"""
     rows = []
     view = X.read_ledger(ledger_path, fmt)     # 파일에서 다시 읽어 검사한다(탐지 스킬이 보는 그대로)
     if payroll:
         view["payroll"] = payroll               # 증빙 시험지: 급여대장(바르게 처리한 장부 기준)
-    view["kcheck"] = kcheck
 
     # 1) 전표별 차변=대변
     per = {}
@@ -228,7 +225,6 @@ def verify(ledger_path, L, correct, errors, traps, err_locs, trap_locs, fmt=None
     cview = X.view_from_ledger(correct)
     if payroll:
         cview["payroll"] = payroll
-    cview["kcheck"] = kcheck
     ch, _ = checks.run(cview)
     ch = [h for h in ch if not any(h["code"] == rel and overlap(h["locations"], locs) for rel, locs in judged)]
     rows.append(("바르게 처리한 장부(정답 장부)는 기준에 안 걸림", "통과" if not ch else "실패",
@@ -294,7 +290,7 @@ def run_one(raw, out, ymd, version, hide_answers=False):
     X.write_ledger(L, lp, fmt)
     rows, view = verify(lp, L, correct, errors, traps,
                         [a + b for a, b in zip(err_locs, err_aux)], [a + b for a, b in zip(trap_locs, trap_aux)], fmt,
-                        payroll=X.payroll_view(gen.payroll_rows) if p["증빙"] else None, kcheck=p["계정점검"])
+                        payroll=X.payroll_view(gen.payroll_rows) if p["증빙"] else None)
     ok = all(r[1] == "통과" for r in rows)
 
     err_info = [{"code": pl.code, "name": pl.name, "variant": pl.variant,
