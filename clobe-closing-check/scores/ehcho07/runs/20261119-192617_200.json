@@ -1,0 +1,627 @@
+{
+  "run_id": "20261119-192617",
+  "seed": 289921734,
+  "rubric_version": "2.2",
+  "member": "ehcho07",
+  "branch": "best/ehcho07",
+  "commit": "4e54e10",
+  "skill_dirty": false,
+  "integrity": {
+    "ok": true,
+    "compared_with": "origin/main",
+    "changed": []
+  },
+  "total": 200,
+  "max": 200,
+  "scale100": 100.0,
+  "by_judge": {
+    "A": {
+      "name": "탐지 성능",
+      "max": 70,
+      "points": 70
+    },
+    "B": {
+      "name": "회계·세법 근거",
+      "max": 50,
+      "points": 50
+    },
+    "C": {
+      "name": "보고서·실무 사용성",
+      "max": 45,
+      "points": 45
+    },
+    "D": {
+      "name": "스킬 설계·안전·이식성",
+      "max": 35,
+      "points": 35
+    }
+  },
+  "rows": [
+    {
+      "id": "A01",
+      "judge": "A",
+      "name": "결산정리 누락(B-1~B-10) 탐지율",
+      "max": 8,
+      "points": 8,
+      "status": "scored",
+      "checks": null,
+      "evidence": "detection.b_rate=1.0 (b_found 49 / b_planted 49)"
+    },
+    {
+      "id": "A02",
+      "judge": "A",
+      "name": "기록 오류(A-1~A-3) 탐지율",
+      "max": 6,
+      "points": 6,
+      "status": "scored",
+      "checks": null,
+      "evidence": "detection.a_rate=1.0 (13/13)"
+    },
+    {
+      "id": "A03",
+      "judge": "A",
+      "name": "경보 정확도",
+      "max": 7,
+      "points": 7,
+      "status": "scored",
+      "checks": null,
+      "evidence": "detection.precision=1.0 (correct_alarms 67 / alarms 67, human_trap_alarms 0)"
+    },
+    {
+      "id": "A04",
+      "judge": "A",
+      "name": "함정 회피율",
+      "max": 7,
+      "points": 7,
+      "status": "scored",
+      "checks": null,
+      "evidence": "detection.trap_avoid_rate=1.0 (traps 41)"
+    },
+    {
+      "id": "A05",
+      "judge": "A",
+      "name": "깨끗한 장부 잘못 경보",
+      "max": 6,
+      "points": 6,
+      "status": "scored",
+      "checks": null,
+      "evidence": "detection.clean_false_alarms=0"
+    },
+    {
+      "id": "A06",
+      "judge": "A",
+      "name": "처음 보는 형식 장부 탐지율",
+      "max": 5,
+      "points": 5,
+      "status": "scored",
+      "checks": null,
+      "evidence": "detection.format_rate=1.0 (10/10)"
+    },
+    {
+      "id": "A07",
+      "judge": "A",
+      "name": "주 위치 적중률",
+      "max": 4,
+      "points": 4,
+      "status": "scored",
+      "checks": null,
+      "evidence": "detection.primary_loc_rate=1.0"
+    },
+    {
+      "id": "A08",
+      "judge": "A",
+      "name": "판정 등급 일치율",
+      "max": 4,
+      "points": 4,
+      "status": "scored",
+      "checks": null,
+      "evidence": "detection.verdict_agree_rate=1.0"
+    },
+    {
+      "id": "A09",
+      "judge": "A",
+      "name": "대형 장부 처리",
+      "max": 5,
+      "points": 5,
+      "status": "scored",
+      "checks": {
+        "A09-1": true,
+        "A09-2": true,
+        "A09-3": true
+      },
+      "evidence": "performance.big ok=true, rate=1.0, seconds=3.75 (limit eval/config.json limits.big_seconds=30)"
+    },
+    {
+      "id": "A10",
+      "judge": "A",
+      "name": "결과 재현성",
+      "max": 3,
+      "points": 3,
+      "status": "scored",
+      "checks": {
+        "A10-1": true,
+        "A10-2": true
+      },
+      "evidence": "determinism.same_content=true, same_exact=true, notes=[] (cov_01, cov_02)"
+    },
+    {
+      "id": "A11",
+      "judge": "A",
+      "name": "결산 전 장부·위하고 형식 대응",
+      "max": 7,
+      "points": 7,
+      "status": "scored",
+      "checks": {
+        "A11-1": true,
+        "A11-2": true,
+        "A11-3": true,
+        "A11-4": true,
+        "A11-5": true
+      },
+      "evidence": "stage.pre_todo.rate=1.0 (10/10), pre_real.rate=1.0 (6/6), nostage_noticed=true, false_notice_sets=[] (post_sets_checked=16), wehago.ran_ok=true rate=1.0"
+    },
+    {
+      "id": "A12",
+      "judge": "A",
+      "name": "증빙 대조(인건비) 탐지",
+      "max": 4,
+      "points": 4,
+      "status": "scored",
+      "checks": {
+        "A12-1": true,
+        "A12-2": true,
+        "A12-3": true
+      },
+      "evidence": "evidence.e_rate=1.0 (2/2), ran_ok=true, evidence_passed=true, false_e_alarms=[]"
+    },
+    {
+      "id": "A13",
+      "judge": "A",
+      "name": "계정 체크리스트(기업업무추진비) 탐지",
+      "max": 4,
+      "points": 4,
+      "status": "scored",
+      "checks": {
+        "A13-1": true,
+        "A13-2": true,
+        "A13-3": true
+      },
+      "evidence": "account.k_rate=1.0 (3/3), ran_ok=true, false_k_alarms=[]"
+    },
+    {
+      "id": "B01",
+      "judge": "B",
+      "name": "회계기준 인용 정확성",
+      "max": 10,
+      "points": 10,
+      "status": "scored",
+      "checks": null,
+      "evidence": "일반기업회계기준 문단 22개와 참고 인용 3개(K-IFRS 개념체계 1.17, KICPA-2025-09·14), 모두 25개를 get_paragraphs·search로 원문 대조했고 25/25가 일치한다. 일반기준 개념체계는 스스로 [원문 미확인]으로 표시했다(criteria.md:60)."
+    },
+    {
+      "id": "B02",
+      "judge": "B",
+      "name": "세법 인용 정확성",
+      "max": 6,
+      "points": 6,
+      "status": "scored",
+      "checks": null,
+      "evidence": "세법DB get_article로 본문 14개 조문(법 21·23·28·33·34·75의7, 시행령 19·26·31·41·44의2·70·71·76, 부가세법 39, 소득세법 164, 지방세법 103의13)을 대조했고, verify_citations로 15건의 존재·제목을 확인했다. 틀린 인용은 0건이다."
+    },
+    {
+      "id": "B03",
+      "judge": "B",
+      "name": "근거 상태 표시의 정직성",
+      "max": 5,
+      "points": 5,
+      "status": "scored",
+      "checks": {
+        "B03-1": true,
+        "B03-2": true,
+        "B03-3": true
+      },
+      "evidence": "criteria.md·check_ledger.py:34-87·config thresholds_meta의 근거마다 [확인 날짜 출처]·[원문 미확인]·[규정 없음] 표시가 붙어 있다. 자동보고서 '지적 사항'의 회계·세법 근거 칸 8개도 모두 표시가 있다. '확인'으로 표시한 인용 가운데 틀린 것은 없고, 확인 날짜와 법령 시행판(criteria.md:22)도 기록돼 있다. 작은 흠: SKILL.md:103의 근퇴법 제8조와 SKILL.md:11의 31.10·31.12 문장에는 표시가 직접 붙어 있지 않다(criteria.md에는 붙어 있음)."
+    },
+    {
+      "id": "B04",
+      "judge": "B",
+      "name": "수정분개 제안의 타당성",
+      "max": 6,
+      "points": 6,
+      "status": "scored",
+      "checks": null,
+      "evidence": "13개 기준의 '바른 처리 예' 13/13이 기준서와 맞는다. B-1 감가상각비/누계액, B-2 임차료/미지급비용, B-3 선급비용/보험료, B-4 대손상각비/대손충당금, B-5 퇴직급여/충당부채(DC형은 미지급비용), B-6 실제 계정으로 대체, B-7 매출원가/재고자산, B-8 법인세비용/미지급법인세(22.7), B-9 예수금/대급금 상계(2.42), B-10 외화환산손익(23.9·23.10), A-1 취소, A-2 재분류, A-3 역분개 수정(criteria.md:52-148)."
+    },
+    {
+      "id": "B05",
+      "judge": "B",
+      "name": "예외 규칙의 기준 정합성",
+      "max": 5,
+      "points": 5,
+      "status": "scored",
+      "checks": null,
+      "evidence": "예외 규칙 14개가 모두 근거와 맞는다. DC형 기여금>0(21.6), DC형 기여금 0원은 예외 아님, 자산 원가 포함(21.7⑵), 차감 계정(2.43), 600만원 미만 수선비(시행령 31③1), 정기 거래(실무, 규정 없음 표시), 분기 이자 확인 필요와 결산월분 이자 정상(시행령 70①2), 결산월 취득(10.34, 시행령 26⑨), 사용 시작 표시가 있으면 예외 아님, 서비스업 매출원가(7.20), 세전손실·이월결손금은 확인 필요, 2기 부가세는 정리 필요(부가세법 49), 담보 채권 B-4③, 경조금 20만원 이하(시행령 41①1), 중소기업 이연법인세 미인식(31.12)."
+    },
+    {
+      "id": "B06",
+      "judge": "B",
+      "name": "판정 등급 설계의 타당성",
+      "max": 3,
+      "points": 3,
+      "status": "scored",
+      "checks": {
+        "B06-1": true,
+        "B06-2": true,
+        "B06-3": true
+      },
+      "evidence": "판정 종류의 정의는 criteria.md:26-32에 있다. 누락 의심은 B-1①②, B-4①, B-7, B-9①처럼 데이터만으로 결론 나는 조건에만 쓴다. 분기 이자(B-2②), 이월결손금(B-8), 자산 원가 포함(B-5③)은 확인 필요로 보낸다."
+    },
+    {
+      "id": "B07",
+      "judge": "B",
+      "name": "적용 전제·중소기업 특례 반영",
+      "max": 3,
+      "points": 3,
+      "status": "scored",
+      "checks": {
+        "B07-1": true,
+        "B07-2": true,
+        "B07-3": true
+      },
+      "evidence": "전제는 SKILL.md:10-12와 자동보고서 '요약' 시트 '점검 전제'(write_report.py:210)에 있다. B-1에 31.10, B-8에 31.12가 반영돼 있다. K-IFRS·금융회사·개인사업자 장부일 때의 안내도 있다(SKILL.md:12)."
+    },
+    {
+      "id": "B08",
+      "judge": "B",
+      "name": "임시 기준값 관리",
+      "max": 3,
+      "points": 3,
+      "status": "scored",
+      "checks": {
+        "B08-1": true,
+        "B08-2": true,
+        "B08-3": true
+      },
+      "evidence": "config.json thresholds에 기준값 31개가 이름과 함께 모여 있고 코드에 숫자를 직접 쓰지 않는다(check_ledger.py:695도 T 사용). thresholds_meta는 값마다 '법령 근거'와 '팀 설정값'을 구분하고, 근거와 이력(시험지 v2.0·v3.0 결과, 25,610원 사례, 회계사 의견 대기)을 적었다."
+    },
+    {
+      "id": "B09",
+      "judge": "B",
+      "name": "실무 중요 영역 커버리지",
+      "max": 5,
+      "points": 5,
+      "status": "scored",
+      "checks": {
+        "B09-1": true,
+        "B09-2": true,
+        "B09-3": true
+      },
+      "evidence": "대손충당금(B-4), 재고·매출원가(B-7), 감가상각(B-1)을 모두 점검한다. B-4③은 대손충당금 금액 부족을 6.17의2와 KICPA-2025-09 근거로 본다. 연차수당(21.5의2)과 성과상여금(KICPA-2025-14)은 '점검하지 못하는 것'에 적었다(criteria.md:219-223)."
+    },
+    {
+      "id": "B10",
+      "judge": "B",
+      "name": "근거 자료 연결",
+      "max": 4,
+      "points": 4,
+      "status": "scored",
+      "checks": {
+        "B10-1": true,
+        "B10-2": true,
+        "B10-3": true
+      },
+      "evidence": "지적 근거에 문단 번호가 있다. SKILL.md:76 절차(accounting-standards-checker 모드 2, 파일 존재 확인)대로 B-8 '확인 필요'(이월결손금으로 법인세비용 0원)를 find_evidence(kgaap)로 1회 조회했고, 22.25·22.27·22.61을 받아 성공했다(https://accountingwiki.co.kr/kgaap/standards/22#p22.25). 커넥터가 안 될 때의 대체 흐름(비워 두고 진행, '미조회' 표시)은 SKILL.md:21·76·87에 있다."
+    },
+    {
+      "id": "C01",
+      "judge": "C",
+      "name": "처음부터 끝까지 완주",
+      "max": 8,
+      "points": 8,
+      "status": "scored",
+      "checks": {
+        "C01-1": true,
+        "C01-2": true,
+        "C01-3": true
+      },
+      "evidence": "facts.e2e.review_exists=true, e2e/점검후보.json 있음; facts.e2e.progress_log.검증_시도=1; facts.e2e.report_files=['클로브_결산점검_20261119_v1.0.xlsx'] — openpyxl로 열림(시트 7개)"
+    },
+    {
+      "id": "C02",
+      "judge": "C",
+      "name": "보고서 구성",
+      "max": 5,
+      "points": 5,
+      "status": "scored",
+      "checks": {
+        "C02-1": true,
+        "C02-2": true,
+        "C02-3": true,
+        "C02-4": true,
+        "C02-5": true
+      },
+      "evidence": "보고서 시트: 요약, 지적 사항(O열 '담당자 확인' 맞음/오탐/보류), 점검하지 못한 기준, 정상으로 본 예외, 제외한 후보, 데이터 참고사항(+자료 요청 목록)"
+    },
+    {
+      "id": "C03",
+      "judge": "C",
+      "name": "지적 사항 필드 충실도",
+      "max": 5,
+      "points": 5,
+      "status": "scored",
+      "checks": null,
+      "evidence": "facts.e2e.field_fill_rate=1.0 (kept=8)"
+    },
+    {
+      "id": "C04",
+      "judge": "C",
+      "name": "숫자 무결성",
+      "max": 5,
+      "points": 5,
+      "status": "scored",
+      "checks": {
+        "C04-1": true,
+        "C04-2": true
+      },
+      "evidence": "C04-1: facts.e2e.progress_log.검증_시도=1(1회 통과). C04-2: 샘플 장부(분개장+기초잔액)를 pandas로 직접 계산 — F-01 차량운반구+비품 57,030,000 / F-02 외상매출금 169,581,500 / F-03 급여 277,080,000 / F-04 가지급금 43,000,000 / F-07 부가세예수금 71,482,800−부가세대급금 45,141,490=26,341,310 / F-06 수익−비용 1,030,276,070 / F-08 전표 0728-50003·0729-50001 소모품비 153,800·부가세대급금 15,380 — 모두 일치"
+    },
+    {
+      "id": "C05",
+      "judge": "C",
+      "name": "검토 단계의 효과",
+      "max": 6,
+      "points": 6,
+      "status": "scored",
+      "checks": {
+        "C05-1": true,
+        "C05-2": true,
+        "C05-3": true
+      },
+      "evidence": "facts.e2e.script 탐지율 1.0·정확도 1.0 vs facts.e2e.review 탐지율 1.0·정확도 1.0; facts.e2e.human_traps=[] (함정 없음 → 통과)"
+    },
+    {
+      "id": "C06",
+      "judge": "C",
+      "name": "검토 의견 품질",
+      "max": 4,
+      "points": 4,
+      "status": "scored",
+      "checks": null,
+      "evidence": "지적 사항 시트 J열 F-08·F-01·F-02·F-03·F-04 × 4체크 = 20/20. ①전표번호·계정·금액 지목(0729-50001, 차량운반구·비품 57,030,000 등) ②할 일 제시(세금계산서 확인 후 취소, 고정자산 대장·채권 연령분석·퇴직금 추계·약정서 확인) ③모두 2문장 ④'확인 필요' 판정 없음, F-04는 '보여'로 단정 피함"
+    },
+    {
+      "id": "C07",
+      "judge": "C",
+      "name": "한계의 투명성",
+      "max": 4,
+      "points": 4,
+      "status": "scored",
+      "checks": {
+        "C07-1": true,
+        "C07-2": true,
+        "C07-3": true,
+        "C07-4": true
+      },
+      "evidence": "C07-1: 요약 B14 \"'오류 없음'이 아니라 '확인 못 함'\" + 점검하지 못한 기준 시트(W-1~W-3, E-1·E-2). C07-2: 요약 '점검 전제'·'이 점검의 한계'(장부만 봄, 거래 누락 못 찾음, 실제 장부 미검증). C07-3: SKILL.md:59 잔액·차대 불일치 시 먼저 알림. C07-4: SKILL.md:17 표시 지우지 않음, write_report.py:48 FIXED에 회계·세법 근거 포함(변경 시 검증 실패), 보고서 M·N열에 [규정 없음]·[확인 …] 표시 그대로(이번 샘플엔 [원문 미확인] 지적은 없음)"
+    },
+    {
+      "id": "C08",
+      "judge": "C",
+      "name": "형식 확인 단계 사용성",
+      "max": 3,
+      "points": 3,
+      "status": "scored",
+      "checks": {
+        "C08-1": true,
+        "C08-2": true,
+        "C08-3": true
+      },
+      "evidence": "C08-1: facts.format_inspect fmt_01·fmt_02 code=0, draft_exists=true, results/fmt_01/형식초안.json '근거'에 balances:account='비슷함' 표시·'찾지 못함' 목록. C08-2: facts.exam fmt_01·fmt_02 ok=true, detection.per_set 각 5/5 찾음. C08-3: SKILL.md:21·41 '비슷함'·'찾지 못함' 항목만 묻도록 안내"
+    },
+    {
+      "id": "C09",
+      "judge": "C",
+      "name": "담당자 작업 편의",
+      "max": 3,
+      "points": 3,
+      "status": "scored",
+      "checks": {
+        "C09-1": true,
+        "C09-2": true,
+        "C09-3": true
+      },
+      "evidence": "C09-1: 요약 '지적 사항 (판정별)'·'(기준별)' 건수. C09-2: 지적 사항 A열 '우선순위', write_report.py:158 정렬. C09-3: 지적 사항 O2:O9 데이터 유효성 \"맞음,오탐,보류\" + P열 '담당자 메모'"
+    },
+    {
+      "id": "C10",
+      "judge": "C",
+      "name": "데모 대응력",
+      "max": 2,
+      "points": 2,
+      "status": "scored",
+      "checks": {
+        "C10-1": true,
+        "C10-2": true
+      },
+      "evidence": "C10-1: SKILL.md:23-32 준비물 확인 명령(python -c \"import pandas, openpyxl\")과 pip install -r requirements.txt 안내. C10-2: facts.performance.median_seconds=1.98"
+    },
+    {
+      "id": "D01",
+      "judge": "D",
+      "name": "스킬 폴더 자족성",
+      "max": 4,
+      "points": 4,
+      "status": "scored",
+      "checks": {
+        "D01-1": true,
+        "D01-2": true,
+        "D01-3": true
+      },
+      "evidence": "facts.static.all_files에 SKILL.md·scripts/·references/·config.json·requirements.txt가 모두 있음. scripts/*.py·config.json·formats/*.json을 grep해 보니 절대 경로와 ../ 의존이 없음(경로는 HERE = Path(__file__).resolve().parent.parent 기준). SKILL.md:129에서 에이전트와 훅을 '관련(선택)'으로 적음. facts.portability.copy_run_same=true"
+    },
+    {
+      "id": "D02",
+      "judge": "D",
+      "name": "SKILL.md 설명(description) 품질",
+      "max": 4,
+      "points": 4,
+      "status": "scored",
+      "checks": {
+        "D02-1": true,
+        "D02-2": true,
+        "D02-3": true,
+        "D02-4": true
+      },
+      "evidence": "SKILL.md:3의 첫 문장이 하는 일을 밝힘(결산 마친 장부 엑셀 → 누락·오류 점검 보고서). 요청 표현 5개('결산 점검', '결산 구멍 찾아줘', '장부 오류 찾아줘' 등)와 '장부 파일을 주며 … 요청할 때'라는 범위 한정이 있음. facts.static.description_len=257"
+    },
+    {
+      "id": "D03",
+      "judge": "D",
+      "name": "SKILL.md 절차 명확성",
+      "max": 4,
+      "points": 4,
+      "status": "scored",
+      "checks": {
+        "D03-1": true,
+        "D03-2": true,
+        "D03-3": true,
+        "D03-4": true
+      },
+      "evidence": "SKILL.md:36-93에 0~4단계가 있고 단계마다 입출력 파일(형식초안.json·점검후보.json·검토결과.json·보고서.xlsx)이 적힘. :39, :52, :81-82에 자리표시자 <스킬 폴더>·<장부.xlsx>가 든 명령이 있음. 실패 대응은 :84('[검증 실패]' 때 지적 항목만 고쳐 --check 재실행), :85([저장 거부] 때 버전 올림), :59([경고] 먼저 알림). 묻는 곳과 묻지 않는 곳은 :21"
+    },
+    {
+      "id": "D04",
+      "judge": "D",
+      "name": "계산·판단 분리",
+      "max": 4,
+      "points": 4,
+      "status": "scored",
+      "checks": {
+        "D04-1": true,
+        "D04-2": true,
+        "D04-3": true
+      },
+      "evidence": "합계·잔액·배수는 check_ledger.py가 계산하고, Claude는 SKILL.md:74 숫자 규칙에 따라 후보에 있는 금액만 씀. facts.safety.fake_number_rejected=true(가짜 금액 9876543 거부 메시지 확인, write_report.py:108). SKILL.md:15 원칙 '숫자는 스크립트가 계산한다'"
+    },
+    {
+      "id": "D05",
+      "judge": "D",
+      "name": "안전장치",
+      "max": 4,
+      "points": 4,
+      "status": "scored",
+      "checks": {
+        "D05-1": true,
+        "D05-2": true,
+        "D05-3": true,
+        "D05-4": true
+      },
+      "evidence": "facts.safety.input_unchanged=true. write_report.py:145-146은 결과 파일이 이미 있으면 '[저장 거부] … 덮어쓰지 않습니다'로 멈춤. facts.safety.hook_criteria='ask', hook_answer='ask'"
+    },
+    {
+      "id": "D06",
+      "judge": "D",
+      "name": "윈도우·맥 호환",
+      "max": 4,
+      "points": 4,
+      "status": "scored",
+      "checks": {
+        "D06-1": true,
+        "D06-2": true,
+        "D06-3": true,
+        "D06-4": true
+      },
+      "evidence": "facts.static.open_without_encoding=0, shell_calls=[]. 경로는 pathlib의 / 연산자로만 이음(check_ledger.py:780 HERE / 'formats' / 'wehago.json' 등). 문자열 구분자를 붙이는 곳은 grep에서 0건. reconfigure(encoding='utf-8')가 check_ledger.py:31, inspect_ledger.py:23, write_report.py:32, check_filings.py:24에 있고 facts.static.stdout_utf8=true. SKILL.md:24-26이 윈도우 python/py, 맥 python3을 따로 안내함"
+    },
+    {
+      "id": "D07",
+      "judge": "D",
+      "name": "설정과 코드 분리",
+      "max": 3,
+      "points": 3,
+      "status": "scored",
+      "checks": {
+        "D07-1": true,
+        "D07-2": true,
+        "D07-3": true
+      },
+      "evidence": "config.json의 accounts(30개 묶음)와 synonyms에 계정 목록과 동의어가 있음. thresholds(prepaid_multiple 6, duplicate_days 3, repair_amount 6000000, vat_tolerance_ratio 0.1, w_*, k_ent_* 등)를 '코드에는 숫자를 직접 쓰지 않는다'고 명시함. grep으로 찾은 코드 속 숫자는 부동소수 허용오차 0.5, 달력 12개월, 검증용 1000뿐이고 판단 임계값은 없음. formats/_example.json·wehago.json과 --format, 위하고 자동 선택(check_ledger.py:775-781)으로 새 형식 지원"
+    },
+    {
+      "id": "D08",
+      "judge": "D",
+      "name": "잘못된 입력에 대한 견고성",
+      "max": 3,
+      "points": 3,
+      "status": "scored",
+      "checks": {
+        "D08-1": true,
+        "D08-2": true,
+        "D08-3": true
+      },
+      "evidence": "facts.robustness 3건 모두 traceback=false. 전표 시트 없음은 code 1에 '[형식 오류] 전표 시트 '전표'가 없습니다 … inspect_ledger.py로 …'. 금액 칸에 글자가 섞인 장부와 전표 0줄 장부는 code 0에 한국어 [경고]"
+    },
+    {
+      "id": "D09",
+      "judge": "D",
+      "name": "문서·변경 이력",
+      "max": 3,
+      "points": 3,
+      "status": "scored",
+      "checks": {
+        "D09-1": true,
+        "D09-2": true,
+        "D09-3": true
+      },
+      "evidence": "CHANGELOG.md에 '현재 버전: 스킬 v3.9 / 판단 기준 v3.9'와 v3.5~v3.9 이력이 있음. SKILL.md:8, references/criteria.md:1, check_ledger.py:8, write_report.py:1, check_accounts.py:1, check_filings.py:1, check_payroll.py:1이 모두 v3.9. SKILL.md:95의 '한계 (v3.9 기준)'에 K·E·W 최신 한계가 있음"
+    },
+    {
+      "id": "D10",
+      "judge": "D",
+      "name": "코드 품질",
+      "max": 2,
+      "points": 2,
+      "status": "scored",
+      "checks": {
+        "D10-1": true,
+        "D10-2": true
+      },
+      "evidence": "facts.static.py_compile_errors=[], bare_except=0. grep에서 except: / except Exception은 0건. facts.determinism.same_exact=true(A10-2와 같음)"
+    }
+  ],
+  "notes": [],
+  "unmeasured": [],
+  "valid": true,
+  "complete": true,
+  "eligible_for_best": true,
+  "improvements": {
+    "A": [
+      "[감점 없음] detection.missed, false_alarms, loc_verdict_issues, stage.pre_issues, determinism.notes가 모두 비어 있어 이번 점수를 깎은 원인이 코드에 없다. 그래서 점수를 올릴 개선 제안은 없다."
+    ],
+    "B": [
+      "[B03 유지] SKILL.md:103의 근로자퇴직급여 보장법 제8조 제1항과 SKILL.md:11의 31.10·31.12에도 [확인 날짜 출처] 표시를 직접 붙여 문서마다 표시 원칙을 같게 맞춘다.",
+      "[B01 유지] A-2의 10.16(정기 종합검사·분해수리)은 600만원 수선비 판단과 관련이 약하다. 10.5(인식기준)로 바꾸거나 '참고'로 표시한다.",
+      "[B02 유지] check_filings.py:31 'simple_wage' 문구 앞부분(소득세법 제164조의3 제1항 제1호)에도 자기 확인 표시를 붙인다. 지금은 뒤쪽 부칙·제75조의7에만 표시가 있다.",
+      "[B10 유지] '확인 필요' 항목의 참고 자료 조회를 2단계 절차에 기본 1회 실행으로 넣으면 보고서의 '미조회' 칸이 줄어든다(이번 조회에서 B-8에는 22.25·22.27이 바로 나왔다).",
+      "[B09 확장] 기준내용연수(법인세법 시행규칙 별표)가 [원문 미확인]으로 남아 있다. 원문을 확인해 두면 v4.0 감가상각 금액 부족 규칙(B-1③)을 준비할 수 있다."
+    ],
+    "C": [
+      "[C06 +0] A-1 중복 지적의 수정분개에 원 전표의 실제 상대 계정(이번 샘플은 보통예금 169,180)을 그대로 써서 '미지급금 등'처럼 뭉뚱그린 표현을 없애기",
+      "[C07 +0] [원문 미확인] 근거가 들어간 지적(B-2·B-3 발생주의)이 있는 샘플로도 e2e를 돌려 표시가 보고서에 그대로 나오는지 실제로 보여주기",
+      "[C09 +0] 모든 행이 빈 '참고 자료' 열은 숨기거나 '커넥터 응답 없음'처럼 비운 이유를 적어 담당자가 헷갈리지 않게 하기",
+      "[C02 +0] 요약 '지적 사항 (판정별)' 문구를 '8건 — 중복 의심 1건, …'처럼 구분 기호를 넣어 읽기 쉽게 하기"
+    ],
+    "D": [
+      "[D07 +0] check_payroll.py:90의 지급월·귀속월 판별 비율(> 0.5)도 config.json thresholds로 옮기면 '코드에 숫자 없음' 원칙이 더 엄격해짐",
+      "[D07 +0] write_report.py:108의 검증 대상 숫자 하한(1000)을 config의 이름 있는 값으로 두고 SKILL.md:74의 '1,000 이상' 문구와 연결",
+      "[D09 +0] criteria.md 머리말에 남은 '엑셀 반영 대기'(v3.2~v3.9) 상태를 CHANGELOG에서 언제 해소할지 기록",
+      "[D06 +0] SKILL.md 준비물에 맥 가상환경 활성화와 'python3 -m pip' 예시를 한 줄 더하면 맥 사용자의 설치 실패를 줄임"
+    ]
+  },
+  "summaries": {
+    "A": "A 심사 70/70점이다. 새 숨김 시험지에서 B 49건, A 13건, E 2건, K 3건을 모두 찾았고, 잘못 경보 0건, 함정 41건 모두 피했으며, 위치와 판정도 전부 맞았다. 대형 장부는 3.75초 만에 끝났고 결과 재현성, 결산 전 장부와 위하고 형식 대응도 모두 통과했다.",
+    "B": "회계기준 문단 25개와 세법 조문 약 30개를 원문과 대조했고 틀린 인용은 없다. 근거 상태 표시, 예외 규칙, 중소기업 특례, 기준값 관리도 모두 기준을 채워 B 영역은 50/50이다. 남은 흠은 SKILL.md 일부 문장의 상태 표시 누락과 참고성 인용(10.16, 2.41~2.43)의 관련도 정도다.",
+    "C": "SKILL.md만 보고 1회 검증 통과로 보고서까지 완주했고, 보고서 금액 7개를 장부에서 직접 계산해 보니 모두 맞았으며 시트 구성·우선순위 정렬·드롭다운까지 담당자가 바로 쓸 수 있는 수준이다(45/45). 담당자 입장에서 가장 불편한 점은 F-08 중복 전표의 수정분개가 '(차) 미지급금 등 상대 계정'으로 되어 있어 실제 상대 계정인 보통예금을 담당자가 다시 찾아야 한다는 것이다. '참고 자료' 열은 8건 모두 비어 있다.",
+    "D": "D01~D10 모든 체크를 통과해 35/35점입니다. 스킬 폴더 하나로 동작하고 pathlib 경로 처리, UTF-8 콘솔, 윈도우·맥별 실행 안내가 있습니다. 가짜 금액 거부, 결과 파일 덮어쓰기 거부, 보호 훅 같은 안전장치도 실제로 동작하고 버전 표기가 v3.9로 모두 같습니다. 남은 개선은 점수와 무관한 유지보수 수준입니다."
+  }
+}
