@@ -41,7 +41,7 @@ SKILL = PROJECT / CFG["skill_dir"]
 EXAM = EVAL / "exam" / "scripts"
 RUNS = EVAL / "_runs"
 PY = sys.executable
-ERROR_CODES = ["B-1", "B-2", "B-3", "B-4", "B-5", "B-6", "B-7", "B-8", "B-9", "B-10", "A-1", "A-2", "A-3", "E-1", "E-2"]
+ERROR_CODES = ["B-1", "B-2", "B-3", "B-4", "B-5", "B-6", "B-7", "B-8", "B-9", "B-10", "A-1", "A-2", "A-3", "E-1", "E-2", "K-1", "K-2"]
 ENV = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1")
 
 
@@ -121,7 +121,8 @@ def build_plans(seed):
     rng = random.Random(f"{seed}-recipe")
     ex = CFG["exam"]
     plans = []
-    codes = [c for c in ERROR_CODES if not c.startswith("E")]   # E(증빙)는 급여대장이 있는 ev_* 시험지에만 심는다
+    # E(증빙)는 급여대장이 있는 ev_* 시험지에만, K(계정 체크리스트)는 acc_* 시험지에만 심는다
+    codes = [c for c in ERROR_CODES if not c.startswith(("E", "K"))]
     rng.shuffle(codes)
     n = ex["coverage_sets"]
     groups = [codes[i::n] for i in range(n)]
@@ -179,6 +180,18 @@ def build_plans(seed):
                                         "함정": {"개수": "랜덤"}}))
     plans.append(("evidence", "ev_02", {"업종": rng.choice(["도소매업", "서비스업"]), "현실감": "상세", "증빙": True,
                                         "오류": sorted(rng.sample(ev_pool, 1), key=ERROR_CODES.index),
+                                        "함정": {"개수": "랜덤"}}))
+    # 심사 v2.2: 계정 체크리스트(기업업무추진비). acc_01 위하고 형식(매입매출장 있음)에 K-1 매입세액 공제·K-2 적격증빙 없음과
+    # 다른 오류 1개, 함정 '경조금20만이하'(20만원 이하 경조금은 정상). acc_02 기본 형식에 K-1과 다른 오류 1개.
+    # 계정점검 시험지에는 A-2를 심지 않는다(A-2의 바른 장부에 계좌이체 기업업무추진비가 있어 K-2와 겹침)
+    acc_pool = [c for c in b5pool if c != "A-2"]
+    plans.append(("account", "acc_01", {"업종": rng.choice(["도소매업", "제조업", "서비스업"]), "현실감": "상세",
+                                        "퇴직연금": rng.choice(["DB형", "없음"]), "형식변형": ["위하고"], "계정점검": True,
+                                        "오류": ["K-1", "K-2"] + sorted(rng.sample(acc_pool, 1), key=ERROR_CODES.index),
+                                        "함정": [{"종류": "경조금20만이하"}]}))
+    plans.append(("account", "acc_02", {"업종": rng.choice(["도소매업", "제조업", "서비스업"]), "현실감": "상세",
+                                        "계정점검": True,
+                                        "오류": ["K-1"] + sorted(rng.sample(acc_pool, 1), key=ERROR_CODES.index),
                                         "함정": {"개수": "랜덤"}}))
     for k, (_, name, p) in enumerate(plans):
         p["시험지명"] = name
@@ -385,7 +398,7 @@ def summarize(graded):
 
 PRE_VERDICT = "결산정리 필요"
 PRE_NOTICE = re.compile(r"결산\s*(정리)?\s*전")
-POST_GROUPS = ("coverage", "format", "clean", "dc", "big", "b5", "evidence")
+POST_GROUPS = ("coverage", "format", "clean", "dc", "big", "b5", "evidence", "account")
 
 
 def notice_texts(result_path):
@@ -425,6 +438,21 @@ def evidence_facts(sets, graded):
             "false_e_alarms": false_e}
 
 
+def account_facts(sets, graded):
+    """심사 v2.2 A13: 계정 체크리스트(기업업무추진비). K 오류 탐지율, 계정점검 시험지 실행, K 기준의 잘못 경보(모든 시험지)."""
+    planted = found = 0
+    for g in graded:
+        for c, d in g["기준별"].items():
+            if c.startswith("K"):
+                planted += d["심음"]
+                found += d["찾음"]
+    acc = [s for s in sets if s["group"] == "account"]
+    false_k = [dict(m, 세트=g["_set"]) for g in graded for m in g["잘못 경보 목록"] if str(m.get("기준", "")).startswith("K")]
+    return {"sets": [s["name"] for s in acc], "k_planted": planted, "k_found": found, "k_rate": ratio(found, planted),
+            "ran_ok": bool(acc) and all(s["ok"] and (s.get("check") or {}).get("code") == 0 for s in acc),
+            "false_k_alarms": false_k}
+
+
 def stage_facts(sets):
     """심사 v2.0 A11: 결산 전 장부·위하고 형식 대응. 정답지의 기대 판정과 결과 파일만 본다."""
     todo = {"planted": 0, "found": 0, "verdict_ok": 0}
@@ -457,7 +485,8 @@ def stage_facts(sets):
     nostage = [s for s in sets if s["group"] == "pre_nostage" and s["ok"]]
     post = [s for s in sets if s["group"] in POST_GROUPS and s.get("check", {}).get("result")]
     # 증빙 시험지(ev_01)의 E 오류는 A12에서 따로 보므로 A11 위하고 탐지율에서는 뺀다(같은 실수로 두 번 감점되지 않게)
-    weh = [s for s in sets if "위하고" in s.get("kinds", []) and s["group"] != "evidence"]
+    # 계정점검 시험지(acc_01)의 K 오류도 A13에서 따로 본다
+    weh = [s for s in sets if "위하고" in s.get("kinds", []) and s["group"] not in ("evidence", "account")]
     weh_g = []
     for s in weh:
         res = (s.get("check") or {}).get("result")
@@ -711,6 +740,7 @@ def main():
     det = summarize(graded)
     det["stage"] = stage_facts(sets)
     det["evidence"] = evidence_facts(sets, graded)
+    det["account"] = account_facts(sets, graded)
     say("4/5 재현성·견고성·이식성·안전장치 측정")
     determ = determinism(run_dir, sets)
     robust = robustness(run_dir, sets)
@@ -759,6 +789,9 @@ def main():
     ev = det["evidence"]
     say(f"  증빙 대조(인건비) 탐지율 {ev['e_rate']} ({ev['e_found']}/{ev['e_planted']}) / 증빙 시험지 실행 {ev['ran_ok']}"
         f"·증빙 폴더 전달 {ev['evidence_passed']} / E 잘못 경보 {len(ev['false_e_alarms'])}건")
+    ac = det["account"]
+    say(f"  계정 체크리스트(기업업무추진비) 탐지율 {ac['k_rate']} ({ac['k_found']}/{ac['k_planted']}) / "
+        f"계정점검 시험지 실행 {ac['ran_ok']} / K 잘못 경보 {len(ac['false_k_alarms'])}건")
     if sample:
         say(f"  E2E 샘플 장부: {e2e / Path(sample['ledger']).name}  (정답 없음, 진행자가 SKILL.md대로 처리)")
 
