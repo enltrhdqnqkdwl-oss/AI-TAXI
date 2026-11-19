@@ -92,6 +92,9 @@ def auto_checks(f):
     if ev:   # 심사 v2.1 A12
         out.update({"A12-1": ev["e_rate"] == 1.0, "A12-2": ev["ran_ok"] and ev["evidence_passed"],
                     "A12-3": not ev["false_e_alarms"]})
+    ac = f["detection"].get("account")
+    if ac:   # 심사 v2.2 A13
+        out.update({"A13-1": ac["k_rate"] == 1.0, "A13-2": ac["ran_ok"], "A13-3": not ac["false_k_alarms"]})
     if e2e:
         attempts = (e2e.get("progress_log") or {}).get("검증_시도")
         out.update({"C01-2": attempts == 1 and bool(e2e.get("report_files")),
