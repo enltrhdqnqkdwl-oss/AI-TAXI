@@ -14,13 +14,5 @@
     "commit": "015fdf2",
     "branch": "main",
     "report": "scores\\main\\runs\\20261119-024734_200.md"
-  },
-  "2.2": {
-    "total": 200,
-    "scale100": 100.0,
-    "run_id": "20261119-193314",
-    "commit": "064ba3f",
-    "branch": "main",
-    "report": "scores\\main\\runs\\20261119-193314_200.md"
   }
 }

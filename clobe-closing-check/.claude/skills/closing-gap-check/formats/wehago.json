@@ -29,7 +29,6 @@
     "account": "계정과목",
     "nature": "구분"
   },
-  "vat_book": {"sheet": "매입매출장", "header": 0, "date": "일자", "voucher": "전표번호"},
   "balances_mode": "opening_dc",
   "voucher_per_day": true,
   "nature_map": {

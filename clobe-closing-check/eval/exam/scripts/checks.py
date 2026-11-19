@@ -43,11 +43,6 @@ CFG = {
     "fx_keyword": "외화",                                               # B-10
     "fx_gain_loss": ["외화환산이익", "외화환산손실"],
     "uncollected_days": 180,                                           # B-4 ② (탐지 스킬과 같은 값)
-    "entertainment_accounts": ["기업업무추진비"],                       # K(심사 v2.2)
-    "condolence_words": ["경조", "조의", "축의", "부의", "근조", "화환", "조화"],
-    "card_word": "카드",
-    "k_receipt_min": 30_000,                                           # 법인세법 시행령 제41조 제1항 제2호
-    "k_condolence_min": 200_000,                                       # 같은 항 제1호(경조금)
 }
 
 VERDICT = {
@@ -55,7 +50,6 @@ VERDICT = {
     "B-6": "정리 필요", "A-1": "중복 의심", "A-2": "확인 필요", "A-3": "오류 의심",
     "B-7": "누락 의심", "B-8": "확인 필요", "B-9": "누락 의심", "B-10": "확인 필요",
     "E-1": "누락 의심", "E-2": "확인 필요",
-    "K-1": "오류 의심", "K-2": "확인 필요",
 }
 
 
@@ -362,37 +356,8 @@ def check_E(c, H, X):
                 H.append(hit("E-2", [f"급여({m})"], f"급여대장 {m} 생산 부서 {p:,}원, 장부 제조원가 급여 계정 {mfg[m]:,}원"))
 
 
-def check_K(c, H, X):
-    """심사 v2.2 계정 체크리스트(기업업무추진비). 계정점검 시험지(view['kcheck'])에서만 본다.
-    K-1 같은 전표에 부가세대급금이 있음. K-2 한 전표 3만원(경조금 20만원) 초과인데 부가세·카드 흔적이 없음."""
-    if not c.v.get("kcheck"):
-        return
-    ent = set(CFG["entertainment_accounts"])
-    by = defaultdict(list)
-    for l in c.lines:
-        by[l["jv"]].append(l)
-    for jv, ls in by.items():
-        if not any(l["account"] in ent and l["dr"] > 0 for l in ls):
-            continue
-        amt = sum(l["dr"] - l["cr"] for l in ls if l["account"] in ent)
-        vat = sum(l["dr"] for l in ls if l["account"] == CFG["vat_input"])
-        if vat:
-            H.append(hit("K-1", [jv], f"기업업무추진비 {amt:,}원 전표에 부가세대급금 {vat:,}원"))
-            continue
-        card = any(CFG["card_word"] in (l.get("party") or "") for l in ls if l["cr"] > 0)
-        memo = " ".join(l.get("memo") or "" for l in ls)
-        cond = any(w in memo for w in CFG["condolence_words"])
-        lim = CFG["k_condolence_min"] if cond else CFG["k_receipt_min"]
-        if card:
-            continue
-        if amt > lim:
-            H.append(hit("K-2", [jv], f"기업업무추진비 {amt:,}원(기준 {lim:,}원 초과)에 카드·부가세 흔적 없음"))
-        elif cond:
-            X.append({"code": "K-2", "locations": [jv], "reason": f"기준 미해당: 20만원 이하 경조금 {amt:,}원"})
-
-
 ALL = [check_B1, check_B2, check_B3, check_B4, check_B5, check_B6, check_B7, check_B8, check_B9, check_B10,
-       check_A1, check_A2, check_A3, check_E, check_K]
+       check_A1, check_A2, check_A3, check_E]
 
 
 def run(view):

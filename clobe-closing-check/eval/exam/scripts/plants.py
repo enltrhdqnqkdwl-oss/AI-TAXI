@@ -19,15 +19,12 @@ ERROR_NAMES = {
     "B-10": "외화환산 누락",
     "A-1": "중복 입력", "A-2": "계정과목 분류 오류", "A-3": "비정상 잔액(차변·대변 반대 입력)",
     "E-1": "인건비 누락(급여대장 대조)", "E-2": "인건비 계정 분류(제조원가·판관비)",
-    "K-1": "기업업무추진비 매입세액 공제", "K-2": "기업업무추진비 적격증빙 미확인",
 }
 ERROR_ORDER = ["B-1", "B-2", "B-3", "B-4", "B-5", "B-6", "B-7", "B-8", "B-9", "B-10", "A-1", "A-2", "A-3"]
 # B-8(법인세)은 다른 오류가 끝난 뒤, B-7(매출원가)은 B-8 앞
-INJECT_ORDER = ["K-1", "K-2", "E-1", "E-2", "A-1", "A-2", "A-3", "B-6", "B-2", "B-3", "B-4", "B-5", "B-1", "B-10", "B-9", "B-7", "B-8"]
+INJECT_ORDER = ["E-1", "E-2", "A-1", "A-2", "A-3", "B-6", "B-2", "B-3", "B-4", "B-5", "B-1", "B-10", "B-9", "B-7", "B-8"]
 # 증빙(급여대장) 대조 오류(심사 v2.1). 무작위 오류 후보(ERROR_ORDER)에는 넣지 않고, 설계서에 "증빙": true와 함께 지정할 때만 심는다
 EVIDENCE_ORDER = ["E-1", "E-2"]
-# 계정 체크리스트 오류(심사 v2.2). 무작위 오류 후보에 넣지 않고, 설계서에 "계정점검": true와 함께 지정할 때만 심는다
-ACCOUNT_ORDER = ["K-1", "K-2"]
 
 TRAP_NAMES = {
     "DC형퇴직연금": ("B-5", "DC형 퇴직연금만 있어 퇴직급여충당부채가 없음"),
@@ -45,10 +42,7 @@ TRAP_NAMES = {
     "기중취득자산": ("B-1", "기중에 산 비품을 월할로 감가상각"),
     "대손충당금기설정": ("B-4", "대손충당금을 이미 설정해 두고 기말에 부족분만 추가"),
     "퇴직금지급후설정": ("B-5", "기중에 퇴직금을 충당부채에서 지급하고 기말에 충당부채를 정상 설정"),
-    "경조금20만이하": ("K-2", "증빙 없이 낸 20만원 이하 거래처 경조금"),
 }
-# 계정 체크리스트 함정(심사 v2.2): 무작위 함정 후보에 넣지 않고 "계정점검" 시험지에 지정할 때만 심는다
-ACCOUNT_TRAPS = ["경조금20만이하"]
 # 결산 전 시험지(심사 v2.0): 결산 때 하는 처리. 설계서 "결산단계": "결산 전"이면 해당되는 것을 모두 심고
 # (결산정리 분개가 아직 없는 장부), 기대 판정을 PRE_VERDICT로 둔다. 단계 표시가 없는 장부면 원래 기대 판정.
 PRE_TODO_AUTO = ["B-1", "B-4", "B-5", "B-7", "B-8"]            # 결산 전 장부에 늘 빠져 있는 처리
@@ -57,7 +51,7 @@ PRE_VERDICT = "결산정리 필요"
 PRE_NO_TRAPS = {"외화기말환산", "부가세결산상계"}
 # 함께 넣을 수 없는 함정 쌍(퇴직연금 유형이 서로 다름: DC형 ↔ DB형·없음). 무작위로 고를 때 같이 뽑지 않는다
 TRAP_EXCLUSIVE = {frozenset(("DC형퇴직연금", "퇴직금지급후설정"))}
-TRAP_ORDER = [t for t in TRAP_NAMES if t not in ACCOUNT_TRAPS]
+TRAP_ORDER = list(TRAP_NAMES)
 CONFLICTS = {("B-5", "DC형퇴직연금"), ("B-6", "가지급금기중정리"), ("B-3", "선급보험료정상"),
              ("B-7", "서비스업매출원가없음"), ("B-8", "세전손실"), ("B-7", "세전손실"),
              ("B-9", "부가세결산상계"), ("B-10", "외화기말환산"), ("B-2", "분기이자"),
@@ -516,57 +510,6 @@ class E2(Plant):
         self.expected = "확인 필요"
 
 
-class K1(Plant):
-    """법인카드로 낸 거래처 접대비를 공급가액·부가세로 나눠 매입세액을 공제받음(기업업무추진비 매입세액 불공제 위반)."""
-    def prepare(self, gen):
-        m = self.pick_month(2, 11)
-        d = bizday(month_day(m, self.rng.randint(5, 25)))
-        total = int(round(self.rng.uniform(330_000, 880_000) / 1_100)) * 1_100
-        e = gen.expense_card(d, "기업업무추진비", total, self.rng.choice(["청담한우", "바다향횟집", "한정식 담연"]),
-                             "거래처 접대 식사", vat=False)
-        e.tag = "k1_target"
-
-    def inject(self, L, gen):
-        e = L.one("k1_target")
-        before = jl(e.lines)
-        ent = next(l for l in e.lines if l.account == "기업업무추진비")
-        total = ent.dr
-        supply = int(round(total / 1.1))
-        vat = total - supply
-        ent.dr = supply
-        e.lines.insert(e.lines.index(ent) + 1, Line("부가세대급금", dr=vat, party=ent.party, memo=ent.memo))
-        self.changed.add(e.uid)
-        self.how = (f"{ds(e.date)} 법인카드로 결제한 거래처 접대 식사 {won(total)}을 공급가액 {won(supply)}과 "
-                    f"부가세 {won(vat)}으로 나눠 매입세액을 공제받음")
-        self.correct = f"{ds(e.date)} {before} — 기업업무추진비 관련 매입세액은 공제하지 않음(부가가치세법 제39조 제1항 제6호)"
-        self.locs = [("jv", e.uid)]
-        self.expected = "오류 의심"
-
-
-class K2(Plant):
-    """12월 거래처 접대비를 법인카드 대신 계좌이체로 내 적격증빙(카드 매출전표·세금계산서·현금영수증)이 없음.
-    12월 카드 사용분은 다음 해에 결제되므로 이 전표만 바꿔도 다른 전표에 영향이 없다."""
-    def prepare(self, gen):
-        d = bizday(month_day(12, self.rng.randint(3, 20)))
-        amt = int(round(self.rng.uniform(120_000, 450_000) / 100)) * 100
-        e = gen.expense_card(d, "기업업무추진비", amt, self.rng.choice(["청담한우", "바다향횟집", "한정식 담연"]),
-                             "거래처 접대 식사", vat=False)
-        e.tag = "k2_target"
-
-    def inject(self, L, gen):
-        e = L.one("k2_target")
-        before = jl(e.lines)
-        ent = next(l for l in e.lines if l.account == "기업업무추진비")
-        pay = next(l for l in e.lines if l.cr)
-        pay.account, pay.party = "보통예금", ent.party
-        self.changed.add(e.uid)
-        self.how = (f"{ds(e.date)} 거래처 접대 식사 {won(ent.dr)}을 법인카드가 아닌 계좌이체로 내고 "
-                    "세금계산서·현금영수증 없이 처리(3만원 초과 기업업무추진비의 적격증빙 없음)")
-        self.correct = f"{ds(e.date)} {before} (법인카드 결제 — 적격증빙, 법인세법 제25조 제2항)"
-        self.locs = [("jv", e.uid)]
-        self.expected = "확인 필요"
-
-
 class Trap(Plant):
     kind = "함정"
 
@@ -614,20 +557,6 @@ class TrapContra(Trap):
         self.why = ("감가상각누계액·대손충당금은 자산에서 빼는 차감 계정이라 대변 잔액(- 표시)이 정상"
                     "(판단기준표 A-3 예외, 일반기업회계기준 2.43: 차감 표시는 상계 아님)")
         self.locs = [("acct", a) for a in accts]
-
-
-class TrapCondolence(Trap):
-    def prepare(self, gen):
-        m = self.pick_month(2, 11)
-        d = bizday(month_day(m, self.rng.randint(3, 25)))
-        self.amt = self.rng.choice([50_000, 100_000, 150_000, 200_000])
-        memo = self.rng.choice(["거래처 경조사 조화", "거래처 대표 부친상 조의금", "거래처 개업 축하 화환"])
-        self.e = gen.je(d, [("기업업무추진비", self.amt)], [("보통예금", self.amt)], "", memo)
-
-    def finish(self, L, gen):
-        self.why = (f"거래처 경조금 {won(self.amt)}은 증빙이 없어도 한 건 20만원 이하라 손금으로 인정됨"
-                    "(법인세법 시행령 제41조 제1항 제1호, K-2 예외)")
-        self.locs = [("jv", self.e.uid)]
 
 
 class TrapRepair(Trap):
@@ -800,14 +729,12 @@ class TrapRetirePaid(Trap):
 
 
 ERROR_CLASSES = {"B-1": B1, "B-2": B2, "B-3": B3, "B-4": B4, "B-5": B5, "B-6": B6, "B-7": B7, "B-8": B8,
-                 "B-9": B9, "B-10": B10, "A-1": A1, "A-2": A2, "A-3": A3, "E-1": E1, "E-2": E2,
-                 "K-1": K1, "K-2": K2}
+                 "B-9": B9, "B-10": B10, "A-1": A1, "A-2": A2, "A-3": A3, "E-1": E1, "E-2": E2}
 TRAP_CLASSES = {"DC형퇴직연금": TrapDC, "정기임차료": TrapRent, "차감계정잔액": TrapContra,
                 "소액수선비": TrapRepair, "가지급금기중정리": TrapSuspense, "선급보험료정상": TrapPrepaid,
                 "서비스업매출원가없음": TrapService, "세전손실": TrapLoss, "부가세결산상계": TrapVat,
                 "외화기말환산": TrapFx, "분기이자": TrapQuarterInterest, "주중재구매": TrapRebuy,
-                "기중취득자산": TrapMidYearAsset, "대손충당금기설정": TrapAllowance, "퇴직금지급후설정": TrapRetirePaid,
-                "경조금20만이하": TrapCondolence}
+                "기중취득자산": TrapMidYearAsset, "대손충당금기설정": TrapAllowance, "퇴직금지급후설정": TrapRetirePaid}
 
 
 # ── 선택 ───────────────────────────────────────────────────
@@ -835,13 +762,7 @@ def select(plan, seed):
     rng = random.Random(f"{seed}-select")
     pension = plan["퇴직연금"]
     industry, detail = plan["업종"], plan["현실감"] == "상세"
-    errs, n_err = _items(plan["오류"], ERROR_ORDER + EVIDENCE_ORDER + ACCOUNT_ORDER, "오류")
-    acc_codes = [c for c, _, _ in (errs or []) if c in ACCOUNT_ORDER]
-    if acc_codes and not plan.get("계정점검"):
-        raise ValueError(f"{acc_codes}는 계정 체크리스트 시험지(\"계정점검\": true)에서만 심을 수 있습니다.")
-    if plan.get("계정점검") and any(c == "A-2" for c, _, _ in (errs or [])):
-        # A-2(복리후생비 방식)의 바른 장부에는 계좌이체 기업업무추진비가 있어 K-2에 걸린다
-        raise ValueError("계정점검 시험지에는 A-2를 심지 않습니다.")
+    errs, n_err = _items(plan["오류"], ERROR_ORDER + EVIDENCE_ORDER, "오류")
     ev_codes = [c for c, _, _ in (errs or []) if c in EVIDENCE_ORDER]
     if ev_codes and not plan.get("증빙"):
         raise ValueError(f"{ev_codes}는 급여대장 증빙을 만드는 시험지(\"증빙\": true)에서만 심을 수 있습니다.")
@@ -849,9 +770,7 @@ def select(plan, seed):
         raise ValueError("E-2(제조원가·판관비 인건비 분류)는 제조업 시험지에서만 심을 수 있습니다.")
     if plan.get("증빙") and any(c == "B-2" for c, _, _ in (errs or [])):
         raise ValueError("증빙 시험지에는 B-2를 심지 않습니다(12월 급여를 다음 해에 주는 상황이 급여대장과 엇갈림).")
-    traps, n_trap = _items(plan["함정"], TRAP_ORDER + ACCOUNT_TRAPS, "함정")
-    if traps and not plan.get("계정점검") and any(t in ACCOUNT_TRAPS for t, _, _ in traps):
-        raise ValueError(f"{ACCOUNT_TRAPS}는 계정 체크리스트 시험지(\"계정점검\": true)에서만 심을 수 있습니다.")
+    traps, n_trap = _items(plan["함정"], TRAP_ORDER, "함정")
     pre = plan.get("결산단계") == "결산 전"
     pre_vat_auto = False
     if pre:

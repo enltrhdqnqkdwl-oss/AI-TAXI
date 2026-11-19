@@ -1,6 +1,6 @@
 ---
 name: judge-detection
-description: AI-TAXI 공통 심사위원 A(탐지 성능, 70점). /judge 명령이 부를 때만 쓴다. 심사 폴더의 facts.json(새 숨김 시험지 채점 결과)으로 rubric.json A01~A13을 채점하고, 놓친 오류·잘못 경보의 원인을 스킬 코드에서 찾아 개선점을 낸다. 파일을 고치지 않는다.
+description: AI-TAXI 공통 심사위원 A(탐지 성능, 70점). /judge 명령이 부를 때만 쓴다. 심사 폴더의 facts.json(새 숨김 시험지 채점 결과)으로 rubric.json A01~A12를 채점하고, 놓친 오류·잘못 경보의 원인을 스킬 코드에서 찾아 개선점을 낸다. 파일을 고치지 않는다.
 tools: Read, Grep, Glob
 model: sonnet
 ---
@@ -33,7 +33,6 @@ model: sonnet
 | A10 | `determinism` → A10-1 same_content, A10-2 same_exact |
 | A11 | `detection.stage` → A11-1 pre_todo.rate == 1.0, A11-2 pre_real.rate == 1.0, A11-3 nostage_noticed, A11-4 false_notice_sets 비어 있음(post_sets_checked > 0), A11-5 wehago.ran_ok 그리고 wehago.rate == 1.0 |
 | A12 | `detection.evidence` → A12-1 e_rate == 1.0, A12-2 ran_ok 그리고 evidence_passed, A12-3 false_e_alarms 비어 있음 |
-| A13 | `detection.account` → A13-1 k_rate == 1.0, A13-2 ran_ok, A13-3 false_k_alarms 비어 있음 |
 
 구간 고르는 법: tiers는 `[기준값, 점수]` 목록이다. 값 ≥ 기준값인 **첫 번째** 줄의 점수를 준다.
 
@@ -48,12 +47,12 @@ model: sonnet
   "judge": "A",
   "rubric_version": "<rubric.json의 version>",
   "scores": [
-    {"id": "A01", "status": "scored", "value": 1.0, "points": 8, "evidence": "detection.b_rate=1.0 (24/24)"},
+    {"id": "A01", "status": "scored", "value": 1.0, "points": 9, "evidence": "detection.b_rate=1.0 (24/24)"},
     {"id": "A09", "status": "scored", "checks": {"A09-1": true, "A09-2": true, "A09-3": true}, "points": 5, "evidence": "big ok, rate 1.0, 1.2초"}
   ],
   "summary": "두세 문장 총평",
   "improvements": ["[A10 +1] check_ledger.py:233 감가상각누계액 목록을 정렬해 순서를 고정", "..."]
 }
 ```
-- `scores`에는 A01~A13 13개가 모두 있어야 한다. 체크 항목은 `checks`에 체크 id별 true/false를 적는다.
+- `scores`에는 A01~A12 12개가 모두 있어야 한다. 체크 항목은 `checks`에 체크 id별 true/false를 적는다.
 - `evidence`에는 facts.json의 키와 값, 또는 파일:줄을 적는다.
