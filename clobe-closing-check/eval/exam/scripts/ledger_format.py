@@ -84,8 +84,10 @@ WEHAGO = "위하고"
 WEHAGO_JOURNAL_SHEET = "분개장"
 WEHAGO_BALANCE_SHEET = "기초잔액"
 WEHAGO_ACCOUNT_SHEET = "계정과목"
-WEHAGO_JOURNAL_COLUMNS = [("date", "전표일자"), ("jv", "전표번호"), ("account", "계정과목"), ("dr", "차변"),
-                          ("cr", "대변"), ("party", "거래처"), ("memo", "적요")]
+WEHAGO_JOURNAL_COLUMNS = [("date", "전표일자"), ("jv", "전표번호"), ("code", "계정코드"), ("account", "계정과목"),
+                          ("dr", "차변"), ("cr", "대변"), ("party", "거래처"), ("memo", "적요")]
+# 실제 위하고처럼 5로 시작 = 제조원가, 8로 시작 = 판매비와관리비(심사 v2.1: 인건비 분류 시험). 나머지는 순서 번호
+WEHAGO_CODES = {"임금": "50400", "급여": "80200"}
 WEHAGO_BALANCE_COLUMNS = ["계정코드", "계정과목", "거래처", "차변", "대변"]
 WEHAGO_ACCOUNT_COLUMNS = ["계정코드", "계정과목", "구분"]
 WEHAGO_VAT_SHEET = "매입매출장"
@@ -100,6 +102,11 @@ WEHAGO_MFG_DUP = ["급여", "복리후생비"]
 def wehago_jv(d, n):
     """날짜별 전표번호(정수) → 정답지·채점에 쓰는 '월일-번호' 표기."""
     return f"{d.month:02d}{d.day:02d}-{int(n):05d}"
+
+
+def wehago_code(acct, order):
+    """계정 → 위하고 계정코드(문자열). 임금·급여는 실제 위하고 코드, 나머지는 계정표 순서로 101부터."""
+    return WEHAGO_CODES.get(acct) or str(101 + order.index(acct))
 SHEET_ALT = {"journal": ["분개장", "일반전표", "전표내역"], "balance": ["합계잔액시산표", "잔액시산표"],
              "company": ["기본정보", "회사개요"]}
 JOURNAL_COL_ALT = {"date": ["전표일자", "거래일자"], "jv": ["전표No", "번호"], "account": ["계정명", "계정과목명"],
