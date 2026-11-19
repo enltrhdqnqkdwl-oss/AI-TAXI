@@ -7,3 +7,4 @@ run_id,rubric_version,branch,commit,total,scale100,valid,complete,skill_dirty,el
 20261119-023844,2.1,best/ehcho07,72acc8c,200,100.0,True,True,False,True
 20261119-090807,2.1,best/ehcho07,2be9dcf,197,98.5,True,True,False,True
 20261119-091557,2.1,best/ehcho07,e396cdb,200,100.0,True,True,False,True
+20261119-192617,2.2,best/ehcho07,4e54e10,200,100.0,True,True,False,True
