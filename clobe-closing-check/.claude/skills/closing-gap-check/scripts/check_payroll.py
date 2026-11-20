@@ -26,7 +26,8 @@ def _money(v):
 
 
 def _read_payroll(evidence_dir):
-    f = next(iter(sorted(Path(evidence_dir).glob("급여대장*.xlsx"))), None)
+    from check_filings import find_file   # v3.8: 맥 한글 파일 이름(NFD)도 찾도록 같은 함수 사용
+    f = find_file(evidence_dir, "급여대장")
     if f is None:
         return None
     xl = pd.ExcelFile(f)

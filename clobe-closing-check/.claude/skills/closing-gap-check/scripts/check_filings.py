@@ -15,6 +15,7 @@ import calendar
 import json
 import re
 import sys
+import unicodedata
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -101,10 +102,19 @@ def find_sheet(path, words):
     return next((n for n in names if all(w in n for w in words)), None)
 
 
+def find_file(folder, prefix, ext=".xlsx"):
+    """폴더에서 이름이 prefix로 시작하는 첫 파일(v3.8). 맥은 한글 파일 이름을 자모 분리형(NFD)으로 돌려주므로
+    NFC로 맞춰 비교한다(glob('급여대장*.xlsx')는 맥에서 못 찾음)."""
+    p = unicodedata.normalize("NFC", prefix)
+    hits = [f for f in Path(folder).iterdir() if f.is_file()
+            and unicodedata.normalize("NFC", f.name).startswith(p) and f.suffix.lower() == ext]
+    return sorted(hits, key=lambda f: unicodedata.normalize("NFC", f.name))[0] if hits else None
+
+
 def load(evidence_dir):
     d = Path(evidence_dir)
-    filing = next(iter(sorted(d.glob("신고내역조회*.xlsx"))), None)
-    payroll = next(iter(sorted(d.glob("급여대장*.xlsx"))), None)
+    filing = find_file(d, "신고내역조회")
+    payroll = find_file(d, "급여대장")
     out = {"filing_file": filing, "payroll_file": payroll}
     if filing:
         out["filed"] = read_table(filing, find_sheet(filing, ["국세"]) or 0, "신고서종류")

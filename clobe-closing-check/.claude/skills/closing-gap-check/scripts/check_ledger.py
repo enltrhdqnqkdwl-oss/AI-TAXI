@@ -18,6 +18,7 @@ import argparse
 import json
 import re
 import sys
+import unicodedata
 from collections import defaultdict
 from pathlib import Path
 
@@ -779,7 +780,8 @@ def detect_format(ledger):
 
 
 def _core_name(s):
-    return re.sub(r"\(주\)|㈜|주식회사|\s", "", str(s or ""))
+    # v3.8: 맥 파일 이름(자모 분리형 NFD)과 엑셀 상호(NFC)를 같은 글자로 비교
+    return re.sub(r"\(주\)|㈜|주식회사|\s", "", unicodedata.normalize("NFC", str(s or "")))
 
 
 def load_company_info(path, ledger):
