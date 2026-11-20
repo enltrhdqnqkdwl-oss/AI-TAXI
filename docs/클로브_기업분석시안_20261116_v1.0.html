@@ -1,0 +1,464 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>클로브 기업 분석 시안</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;600;700;800&family=Poppins:wght@500;600&family=JetBrains+Mono:wght@500&display=swap">
+<style>
+/* Layout: clobe.ai 홈페이지 구성 그대로 — 고정 상단바 / 좌측 대형 히어로+빛 번짐 / 스크롤 문장 / 겹쳐 쌓이는 기능 카드 / 보라 띠 위 앱 창 / 신뢰 카드 / FAQ / CTA 배너 / 4단 푸터. 단일 다크 테마 */
+:root{
+  color-scheme:dark;
+  --bg:#000000; --panel:#0b0b0d; --chip:rgba(255,255,255,.1); --btn:#1f1f22;
+  --ink:#ffffff; --sub:rgba(255,255,255,.65); --desc:#b3b3b3; --link:rgba(255,255,255,.75); --dim:rgba(255,255,255,.28);
+  --line:rgba(255,255,255,.14); --line-soft:rgba(255,255,255,.08);
+  --violet:#622eec; --violet-2:#8654ef; --violet-ink:#cdb8ff;
+  --red:#ff8a80; --amber:#f5b85f; --sky:#8ccaff; --mint:#7fdcae;
+  --app-bg:#ffffff; --app-ink:#17161d; --app-sub:#6b6875; --app-line:#ecebf0; --app-soft:#f6f5f9;
+  --f:"Pretendard Variable",Pretendard,"Noto Sans KR","Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif;
+  --f-latin:Poppins,"Noto Sans KR",system-ui,sans-serif;
+  --f-code:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{background:var(--bg);color:var(--ink);font-family:var(--f);font-size:16px;line-height:1.7;letter-spacing:-0.02em;margin:0}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:60;background:var(--bg)}
+h1,h2,h3,h4{margin:0;text-wrap:balance}
+p{margin:0}
+a{color:inherit}
+:focus-visible{outline:2px solid var(--violet-2);outline-offset:3px}
+.gut{padding-left:max(30px,env(safe-area-inset-left,0px));padding-right:max(30px,env(safe-area-inset-right,0px))}
+@media (max-width:640px){.gut{padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}}
+.wrap{max-width:1220px;margin:0 auto}
+code{font-family:var(--f-code);font-size:.86em;background:rgba(255,255,255,.07);border-radius:5px;padding:1px 6px;color:var(--violet-ink);word-break:break-all}
+
+/* ── header ── */
+.hdr{position:sticky;top:env(safe-area-inset-top,0px);z-index:50;background:rgba(0,0,0,.86);backdrop-filter:blur(12px);border-bottom:1px solid var(--line-soft)}
+.hdr .wrap{display:flex;align-items:center;justify-content:space-between;gap:20px;height:72px}
+.hdr-l{display:flex;align-items:center;gap:22px;min-width:0}
+.mark{display:flex;align-items:center;gap:9px;font-weight:800;font-size:19px;letter-spacing:-0.04em;text-decoration:none;white-space:nowrap}
+.mark i{width:22px;height:22px;border-radius:50%;background:conic-gradient(from 210deg,#3d1fd6,#ff7ce5,#8654ef,#3d1fd6);display:block}
+.nav{display:flex;gap:18px;font-size:16px;font-weight:500}
+.nav a{color:var(--link);text-decoration:none;white-space:nowrap}
+.nav a:hover{color:var(--ink)}
+.hdr-r{display:flex;gap:8px}
+.hbtn{background:var(--btn);color:#fff;font-size:14px;font-weight:600;padding:12px 18px;border-radius:8px;text-decoration:none;white-space:nowrap}
+.hbtn:hover{background:#2b2b30}
+@media (max-width:1000px){.nav{display:none}}
+@media (max-width:520px){.hdr-r .hbtn:first-child{display:none}.hbtn{padding:10px 14px}}
+
+/* ── hero ── */
+.hero{position:relative;overflow:hidden;min-height:620px;display:flex;align-items:center}
+.glow{position:absolute;inset:-20% -15% -25% 25%;pointer-events:none;filter:blur(46px);opacity:.95;
+  background:radial-gradient(34% 40% at 60% 55%,rgba(255,140,236,.75),transparent 70%),radial-gradient(42% 48% at 50% 45%,rgba(120,70,240,.8),transparent 72%),radial-gradient(30% 34% at 72% 74%,rgba(255,160,120,.22),transparent 70%),radial-gradient(28% 30% at 40% 25%,rgba(60,30,200,.6),transparent 70%)}
+.hero .wrap{position:relative;width:100%;display:flex;flex-direction:column;gap:28px;padding-block:120px 110px}
+.hero h1{font-size:clamp(34px,5.2vw,52px);font-weight:800;line-height:1.2;letter-spacing:-0.02em}
+.hero .sub{font-size:16px;font-weight:700;line-height:1.7;color:var(--sub);max-width:32em}
+.cta{display:inline-flex;align-items:center;gap:10px;background:var(--violet);color:#fff;font-size:14px;font-weight:600;padding:16px 28px;border-radius:8px;text-decoration:none;width:fit-content;margin-top:28px}
+.cta:hover{background:#7140f0}
+.cta svg{width:16px;height:16px}
+.disc{font-size:12px;color:rgba(255,255,255,.4)}
+
+/* ── statement ── */
+.stmt .wrap{padding-block:150px}
+.stmt p{font-size:clamp(28px,4.2vw,48px);font-weight:500;line-height:1.3;letter-spacing:-0.02em;max-width:19em}
+.stmt .w{color:var(--dim);transition:color .25s}
+.stmt .w.on{color:var(--ink)}
+
+/* ── stacked feature cards ── */
+.stack{display:flex;flex-direction:column;gap:40px;padding-bottom:40px}
+.fcard{position:sticky;top:calc(env(safe-area-inset-top,0px) + 96px);background:var(--bg);border:1px solid var(--line);border-radius:16px;display:grid;grid-template-columns:1fr 1fr;gap:40px;padding:56px 64px;min-height:440px;align-items:center;overflow:hidden}
+.fcard .vis{position:relative;display:flex;justify-content:center;min-width:0}
+.fcard .vis::after{content:"";position:absolute;left:5%;right:5%;bottom:-70px;height:160px;background:radial-gradient(50% 60% at 50% 50%,rgba(98,46,236,.55),transparent 75%);filter:blur(24px);z-index:0}
+.fcard .vis>*{position:relative;z-index:1}
+.ftxt{display:flex;flex-direction:column;gap:0;min-width:0}
+.tag{display:inline-block;background:var(--chip);color:#fff;font-size:14px;font-weight:600;padding:14px 30px;border-radius:8px;width:fit-content;line-height:1.2}
+.ftxt h3{font-size:28px;font-weight:700;line-height:1.5;margin-top:44px}
+.ftxt .d{font-size:16px;font-weight:500;color:var(--desc);margin-top:16px;line-height:1.7}
+.ftxt .more{font-size:16px;font-weight:500;color:var(--link);margin-top:24px;text-decoration:none;width:fit-content}
+.ftxt .more:hover{color:#fff}
+@media (max-width:900px){.fcard{position:relative;top:auto;grid-template-columns:minmax(0,1fr);padding:32px 22px;gap:40px;min-height:0}.ftxt{order:-1}.ftxt h3{margin-top:24px;font-size:24px}}
+
+/* mock UI blocks (dark) */
+.mock{width:100%;max-width:440px;background:linear-gradient(#1c1b22,#121117);border:1px solid rgba(255,255,255,.12);border-radius:14px;padding:18px;box-shadow:0 30px 60px rgba(0,0,0,.6);font-size:13px}
+.mock .mh{display:flex;align-items:center;gap:8px;font-weight:700;font-size:14px;margin-bottom:12px}
+.mock .mh b{width:22px;height:22px;border-radius:6px;background:rgba(255,255,255,.08);display:inline-flex;align-items:center;justify-content:center;font-size:12px;color:var(--violet-ink)}
+.row{display:flex;justify-content:space-between;gap:12px;padding:9px 0;border-bottom:1px solid rgba(255,255,255,.07);color:rgba(255,255,255,.62)}
+.row:last-child{border-bottom:0}
+.row span:last-child{color:#fff;text-align:right}
+.num{font-family:var(--f-latin);font-variant-numeric:tabular-nums}
+.badge{display:inline-block;font-size:11px;font-weight:700;padding:3px 8px;border-radius:999px;background:rgba(127,220,174,.14);color:var(--mint)}
+.floater{position:absolute;background:rgba(28,27,34,.96);border:1px solid rgba(255,255,255,.14);border-radius:10px;padding:8px 12px;font-size:12px;box-shadow:0 12px 30px rgba(0,0,0,.5);white-space:nowrap}
+.floater.tl{top:-18px;left:-10px}
+.floater.br{bottom:-16px;right:-10px}
+@media (max-width:520px){.floater.tl{left:0}.floater.br{right:0}}
+.flow3{display:flex;flex-direction:column;gap:8px}
+.fnode{display:flex;justify-content:space-between;align-items:center;gap:10px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);border-radius:10px;padding:12px 14px}
+.fnode small{display:block;color:rgba(255,255,255,.5);font-size:11px}
+.fnode.money{background:linear-gradient(120deg,rgba(98,46,236,.5),rgba(98,46,236,.12));border-color:rgba(134,84,239,.6)}
+.fnode .p{font-family:var(--f-latin);font-weight:600}
+.farrow{text-align:center;color:var(--violet-ink);font-size:12px;line-height:1}
+.chart{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;align-items:end;height:170px;padding:10px 4px 0;border-bottom:1px solid rgba(255,255,255,.12)}
+.bar{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:6px;height:100%}
+.bar i{display:block;width:100%;max-width:46px;border-radius:6px 6px 0 0;background:linear-gradient(#8654ef,#4a22c8)}
+.bar.last i{background:linear-gradient(#ff8ae8,#8654ef)}
+.bar span{font-family:var(--f-latin);font-size:12px;color:#fff}
+.xlab{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;font-size:11px;color:rgba(255,255,255,.5);text-align:center;padding-top:6px}
+.prod{display:flex;gap:12px;align-items:flex-start;padding:11px 0;border-bottom:1px solid rgba(255,255,255,.07)}
+.prod:last-child{border-bottom:0}
+.prod .ic{flex:none;width:34px;height:34px;border-radius:9px;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:13px}
+.prod b{display:block;font-size:14px}
+.prod small{color:rgba(255,255,255,.55);font-size:12px}
+.prod .pr{margin-left:auto;font-family:var(--f-latin);font-size:12px;font-weight:600;white-space:nowrap}
+
+/* ── purple band with app window ── */
+.band{border-radius:16px;overflow:hidden;position:relative;background:linear-gradient(115deg,#3f1fd4 0%,#6a36ea 38%,#a876ee 72%,#d7a2e8 100%);padding:70px 56px 0}
+.band .wm{position:absolute;right:56px;top:40px;font-family:var(--f-latin);font-weight:600;font-size:24px;color:rgba(255,255,255,.55);letter-spacing:-0.02em;display:flex;align-items:center;gap:8px}
+.band .wm i{width:16px;height:16px;border-radius:50%;background:rgba(255,255,255,.55);display:block}
+.app{background:var(--app-bg);color:var(--app-ink);border-radius:14px 14px 0 0;margin-top:40px;display:grid;grid-template-columns:200px minmax(0,1fr);min-height:420px;box-shadow:0 -10px 50px rgba(30,0,90,.35);font-size:13px;letter-spacing:-0.01em}
+.side{border-right:1px solid var(--app-line);padding:16px 12px;display:flex;flex-direction:column;gap:4px;background:#fbfbfd;border-radius:14px 0 0 0}
+.side .brandrow{font-weight:800;font-size:14px;padding:4px 8px 12px;display:flex;align-items:center;gap:7px}
+.side .brandrow i{width:14px;height:14px;border-radius:50%;background:conic-gradient(from 210deg,#3d1fd6,#ff7ce5,#8654ef,#3d1fd6);display:block}
+.side .lbl{font-size:11px;color:var(--app-sub);padding:10px 8px 4px;font-weight:600}
+.side button{font:inherit;text-align:left;background:none;border:0;border-radius:7px;padding:8px 10px;color:var(--app-ink);cursor:pointer;display:flex;justify-content:space-between;align-items:center}
+.side button small{color:var(--app-sub)}
+.side button[aria-selected="true"]{background:#efeafe;color:#4a22c8;font-weight:700}
+.main{padding:18px 20px;min-width:0;display:flex;flex-direction:column;gap:14px}
+.main h4{font-size:15px;font-weight:700}
+.main .meta{font-size:12px;color:var(--app-sub)}
+.stats{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
+.st{border:1px solid var(--app-line);border-radius:9px;padding:9px 10px}
+.st small{display:block;font-size:11px;color:var(--app-sub)}
+.st b{font-family:var(--f-latin);font-size:17px;font-weight:600}
+.tw{overflow-x:auto;border:1px solid var(--app-line);border-radius:9px}
+.tw table{border-collapse:collapse;width:100%;min-width:640px}
+.tw th,.tw td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--app-line);vertical-align:top}
+.tw th{font-size:11px;color:var(--app-sub);font-weight:600;background:var(--app-soft);white-space:nowrap}
+.tw tr:last-child td{border-bottom:0}
+.tw td.a{text-align:right;font-family:var(--f-latin);font-variant-numeric:tabular-nums;white-space:nowrap}
+.tw td.c{white-space:nowrap;color:var(--app-sub)}
+.v{display:inline-block;font-size:11px;font-weight:700;padding:3px 8px;border-radius:999px;white-space:nowrap}
+.v.miss{background:#ffe9e7;color:#c2362b}
+.v.tax{background:#fff2dc;color:#a8620a}
+.v.chk{background:#e4f1ff;color:#1f6fbf}
+.v.tidy{background:#efeafe;color:#4a22c8}
+.xc{display:inline-block;font-size:10px;font-weight:700;color:#0f7a4a;background:#e3f6ec;border-radius:4px;padding:1px 5px;margin-right:4px}
+@media (max-width:900px){.band{padding:48px 18px 0}.band .wm{position:static;margin-bottom:-10px}.app{grid-template-columns:minmax(0,1fr)}.side{flex-direction:row;flex-wrap:wrap;border-right:0;border-bottom:1px solid var(--app-line);border-radius:14px 14px 0 0}.side .lbl,.side .brandrow{display:none}.stats{grid-template-columns:repeat(3,minmax(0,1fr))}}
+
+/* skill mocks */
+.term{width:100%;max-width:460px;background:#0e0e12;border:1px solid rgba(255,255,255,.12);border-radius:12px;overflow:hidden;box-shadow:0 30px 60px rgba(0,0,0,.6)}
+.term .tb{display:flex;gap:6px;padding:10px 12px;border-bottom:1px solid rgba(255,255,255,.08)}
+.term .tb i{width:10px;height:10px;border-radius:50%;background:rgba(255,255,255,.18);display:block}
+.term pre{margin:0;padding:14px 16px;font-family:var(--f-code);font-size:12px;line-height:1.75;color:rgba(255,255,255,.78);white-space:pre;overflow-x:auto}
+.term .k{color:var(--violet-ink)}
+.term .g{color:var(--mint)}
+.term .m{color:rgba(255,255,255,.4)}
+.scores{display:flex;flex-direction:column;gap:14px}
+.sc .top{display:flex;justify-content:space-between;font-size:13px;color:rgba(255,255,255,.7)}
+.sc .top b{font-family:var(--f-latin);color:#fff;font-weight:600}
+.track{height:8px;border-radius:99px;background:rgba(255,255,255,.08);overflow:hidden;margin-top:6px}
+.track i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#4a22c8,#ff8ae8)}
+.critg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.critg span{background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.08);border-radius:7px;padding:6px 9px;font-size:12px;color:rgba(255,255,255,.8)}
+.critg b{font-family:var(--f-latin);color:var(--violet-ink);margin-right:5px;font-weight:600}
+
+/* steps under band */
+.howto{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.hstep{border:1px solid var(--line);border-radius:16px;padding:24px;display:flex;flex-direction:column;gap:10px;min-width:0}
+.hstep .n{font-family:var(--f-latin);font-size:13px;color:var(--violet-ink);font-weight:600}
+.hstep h4{font-size:18px;font-weight:700}
+.hstep p{font-size:14px;color:var(--desc)}
+@media (max-width:1000px){.howto{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:560px){.howto{grid-template-columns:minmax(0,1fr)}}
+.cmd{position:relative;background:var(--panel);border:1px solid var(--line);border-radius:10px;margin-top:4px}
+.cmd pre{margin:0;padding:12px 14px;padding-right:64px;font-family:var(--f-code);font-size:12px;line-height:1.6;color:rgba(255,255,255,.78);white-space:pre;overflow-x:auto}
+.cmd button{position:absolute;top:7px;right:7px;font:inherit;font-size:11px;font-weight:600;background:var(--btn);color:#fff;border:1px solid var(--line);border-radius:6px;padding:4px 9px;cursor:pointer}
+
+/* trust cards */
+.trust{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.tcard{border-radius:16px;padding:40px 36px;min-height:300px;display:flex;flex-direction:column;justify-content:flex-end;gap:12px;position:relative;overflow:hidden;background:radial-gradient(70% 80% at 50% 0%,rgba(134,84,239,.55),transparent 70%),linear-gradient(#1a1430,#0c0a14);border:1px solid rgba(134,84,239,.25)}
+.tcard .ico{position:absolute;top:36px;left:36px;width:56px;height:56px;border-radius:14px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);display:flex;align-items:center;justify-content:center}
+.tcard .ico svg{width:28px;height:28px;stroke:#d9c8ff}
+.tcard h3{font-size:24px;font-weight:700;line-height:1.4}
+.tcard ul{margin:0;padding-left:18px;color:var(--desc);font-size:15px;display:flex;flex-direction:column;gap:4px}
+@media (max-width:900px){.trust{grid-template-columns:minmax(0,1fr)}.tcard{padding:110px 22px 28px}.tcard .ico{left:22px;top:28px}}
+
+/* section heads */
+.sec{padding-block:120px}
+.sec-h{display:flex;flex-direction:column;gap:20px;margin-bottom:56px}
+.sec-h h2{font-size:clamp(32px,4.4vw,48px);font-weight:500;line-height:1.2;letter-spacing:-0.02em}
+.sec-h p{font-size:16px;font-weight:500;color:var(--desc);line-height:1.7}
+
+/* FAQ */
+.faq{display:flex;flex-direction:column;gap:12px}
+.faq details{border:1px solid var(--line);border-radius:10px;background:var(--panel)}
+.faq summary{list-style:none;cursor:pointer;padding:24px 28px;font-size:clamp(18px,2.2vw,24px);font-weight:500;line-height:1.4;display:flex;justify-content:space-between;gap:20px;align-items:flex-start}
+.faq summary::-webkit-details-marker{display:none}
+.faq summary::after{content:"+";font-family:var(--f-latin);font-weight:500;color:rgba(255,255,255,.7);font-size:24px;line-height:1}
+.faq details[open] summary::after{content:"−"}
+.faq .ans{padding:0 28px 24px;color:var(--desc);font-size:15px;line-height:1.75;display:flex;flex-direction:column;gap:8px}
+.faq .ans ul{margin:0;padding-left:18px}
+
+/* CTA banner */
+.ctab{border-radius:16px;overflow:hidden;position:relative;background:linear-gradient(115deg,#3f1fd4 0%,#6a36ea 40%,#a876ee 75%,#d7a2e8 100%);padding:64px 56px;display:flex;justify-content:space-between;align-items:flex-end;gap:24px;flex-wrap:wrap}
+.ctab::before{content:"";position:absolute;right:-6%;top:-40%;width:55%;height:180%;background:repeating-linear-gradient(115deg,rgba(255,255,255,.07) 0 40px,transparent 40px 90px);pointer-events:none}
+.ctab h2{position:relative;font-size:clamp(26px,3.6vw,40px);font-weight:700;line-height:1.3}
+.ctab .dbtn{position:relative;background:#111;color:#fff;font-size:14px;font-weight:600;padding:16px 26px;border-radius:8px;text-decoration:none;white-space:nowrap}
+@media (max-width:640px){.ctab{padding:40px 22px}}
+
+/* footer */
+.foot{padding-block:80px 40px}
+.fgrid{display:grid;grid-template-columns:1.4fr 1fr 1fr 1.2fr;gap:28px}
+.fgrid h5{margin:0 0 16px;font-size:20px;font-weight:500;color:var(--link);letter-spacing:-0.04em}
+.fgrid ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px;font-size:15px;color:var(--link)}
+.fgrid a{text-decoration:none}
+.fgrid a:hover{color:#fff}
+.fbot{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-top:64px;font-size:13px;color:rgba(255,255,255,.45)}
+@media (max-width:900px){.fgrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:520px){.fgrid{grid-template-columns:minmax(0,1fr)}}
+
+.note{border:1px solid rgba(245,184,95,.3);background:rgba(245,184,95,.07);border-radius:12px;padding:16px 20px;font-size:14px;color:var(--desc);margin-top:20px}
+.note b{color:var(--amber)}
+@media (prefers-reduced-motion:no-preference){.glow{animation:drift 16s ease-in-out infinite alternate}@keyframes drift{to{transform:translate(-4%,4%) scale(1.07)}}}
+</style>
+
+<header class="hdr gut"><div class="wrap">
+  <div class="hdr-l">
+    <a class="mark" href="#top"><i aria-hidden="true"></i>clobe 분석</a>
+    <nav class="nav" aria-label="섹션">
+      <a href="#company">회사</a><a href="#direction">방향성</a><a href="#detail">연혁·경쟁·리스크</a><a href="#views">관점별</a><a href="#faq">자주 묻는 질문</a>
+    </nav>
+  </div>
+  <div class="hdr-r"><a class="hbtn" href="#detail">연혁·경쟁 보기</a><a class="hbtn" href="#views">관점별 정리</a></div>
+</div></header>
+
+<section class="hero gut" id="top">
+  <div class="glow" aria-hidden="true"></div>
+  <div class="wrap">
+    <h1>무료로 모은 데이터가<br>금융으로 이어지는 회사, 클로브</h1>
+    <p class="sub">클로브는 계좌·카드·세금 데이터를 무료로 연결해 주고,<br>그 데이터로 심사하는 금융에서 수익을 냅니다.<br>세무사와 사업자 입장에서 알아 둘 점을 정리했습니다.</p>
+    <a class="cta" href="#company">수익 구조부터 보기 <svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+    <p class="disc">기업 과제용 시안 · 클로브 홈페이지 구성을 참고했으며 클로브의 공식 자료가 아닙니다 · 회사 수치는 대부분 회사 자체 발표 · 2026.11.16 기준</p>
+  </div>
+</section>
+
+<section class="stmt gut"><div class="wrap">
+  <p class="reveal">클로브는 사업자와 세무사에게 ERP를 평생 무료로 주고, 쌓인 매출 데이터로 장래매출채권 유동화 수수료를 법니다.</p>
+</div></section>
+
+<div class="gut" id="company"><div class="wrap stack">
+
+  <article class="fcard">
+    <div class="vis">
+      <div class="mock">
+        <div class="mh"><b>₩</b>수익 구조</div>
+        <div class="flow3">
+          <div class="fnode"><div><small>세무사·세무법인</small>클로브커넥트</div><span class="p">₩0</span></div>
+          <div class="farrow">↓ 수임처 초대</div>
+          <div class="fnode"><div><small>법인·개인사업자</small>클로브AI</div><span class="p">₩0</span></div>
+          <div class="farrow">↓ 매출 데이터로 심사</div>
+          <div class="fnode money"><div><small>수익원</small>클로브금융</div><span class="p">건별 수수료</span></div>
+        </div>
+      </div>
+      <div class="floater br">누적 거래액 <b class="num">1,000억+</b></div>
+    </div>
+    <div class="ftxt">
+      <span class="tag">수익 구조</span>
+      <h3>무료 두 개, 수익원 하나.<br>세무사가 영업 채널입니다.</h3>
+      <p class="d">세무사 1곳이 수임처 수십~수백 개를 클로브AI로 데려옵니다. 쌓인 매출 데이터로 클로브금융이 한도를 심사하고 수수료를 받습니다.</p>
+      <a class="more" href="#faq">무료가 계속될 수 있는지 보기</a>
+    </div>
+  </article>
+
+  <article class="fcard">
+    <div class="vis">
+      <div class="mock">
+        <div class="mh"><b>i</b>주식회사 브이원씨</div>
+        <div class="row"><span>설립</span><span class="num">2021.12</span></div>
+        <div class="row"><span>대표</span><span>도은욱 (모건스탠리 APAC M&amp;A)</span></div>
+        <div class="row"><span>경영진</span><span>임영빈 COO · 김승섭 CTO</span></div>
+        <div class="row"><span>누적 투자</span><span class="num">168억 원</span></div>
+        <div class="row"><span>프리A 주도</span><span>베이스벤처스 · DSC</span></div>
+        <div class="row"><span>금융 제휴</span><span>하나금융 MOU · 메리츠</span></div>
+        <div class="row"><span>보안</span><span><span class="badge">ISMS 인증</span></span></div>
+      </div>
+      <div class="floater tl">프리A <b class="num">134억 원</b> · 2026</div>
+    </div>
+    <div class="ftxt">
+      <span class="tag">회사 개요</span>
+      <h3>금융 출신 대표,<br>카카오 출신 CTO의 팀</h3>
+      <p class="d">2021년 설립한 브이원씨가 운영합니다. 시드 34억 원, 프리A 134억 원을 유치했고 하나금융그룹과 AI 신용평가 공동 연구를 약속했습니다.</p>
+      <a class="more" href="#faq">숫자 인용 전 확인할 점</a>
+    </div>
+  </article>
+
+  <article class="fcard">
+    <div class="vis">
+      <div class="mock">
+        <div class="mh"><b>↗</b>사업자 고객 수</div>
+        <div class="chart">
+          <div class="bar"><span>6천</span><i style="height:20%"></i></div>
+          <div class="bar"><span>1만</span><i style="height:33.3%"></i></div>
+          <div class="bar"><span>2만</span><i style="height:66.7%"></i></div>
+          <div class="bar last"><span>3만</span><i style="height:100%"></i></div>
+        </div>
+        <div class="xlab"><span>2025.12</span><span>2026.03</span><span>2026.06</span><span>2026.08</span></div>
+      </div>
+      <div class="floater tl">세무대리인 파트너 <b class="num">1,000곳</b></div>
+    </div>
+    <div class="ftxt">
+      <span class="tag">성장</span>
+      <h3>무료화 이후 5개월 만에<br>고객 3배</h3>
+      <p class="d">2024년 6월 클로브AI를 전면 무료로 바꾼 뒤, 2026년 3월 1만 개였던 고객이 8월 3만 개가 됐습니다. 10월에는 세무대리인 파트너가 1,000곳을 넘었습니다.</p>
+      <a class="more" href="#detail">연혁 전체 보기</a>
+    </div>
+  </article>
+
+  <article class="fcard">
+    <div class="vis">
+      <div class="mock">
+        <div class="mh"><b>▦</b>제품</div>
+        <div class="prod"><span class="ic" style="background:rgba(134,84,239,.2);color:#d9c8ff">AI</span><div><b>클로브AI</b><small>계좌·카드·홈택스 통합, 자금일보, 세금계산서</small></div><span class="pr">₩0</span></div>
+        <div class="prod"><span class="ic" style="background:rgba(127,220,174,.15);color:var(--mint)">C</span><div><b>클로브커넥트</b><small>수임처 자료 수집, AI 전표 분류(90.4%)</small></div><span class="pr">₩0</span></div>
+        <div class="prod"><span class="ic" style="background:rgba(245,184,95,.15);color:var(--amber)">F</span><div><b>클로브금융</b><small>장래매출채권 유동화, 법인 전용</small></div><span class="pr">수수료</span></div>
+      </div>
+      <div class="floater br">법인세는 향후 확대 예정</div>
+    </div>
+    <div class="ftxt">
+      <span class="tag">제품</span>
+      <h3>사업자, 세무사, 금융을<br>하나의 데이터로</h3>
+      <p class="d">클로브AI는 자금 현황·손익·세금계산서를, 클로브커넥트는 수임처 자료 수집과 원천세·부가세 준비를, 클로브금융은 설립 6개월 이상 법인의 운영자금을 맡습니다.</p>
+      <a class="more" href="#views">세무사·사업자 입장 보기</a>
+    </div>
+  </article>
+
+</div></div>
+
+<section class="stmt gut" id="direction"><div class="wrap">
+  <p class="reveal">하나로 연결된 데이터는 신용평가와 세무 협업으로 넓어지고, 그 끝에서 금융 수익이 커집니다.</p>
+</div></section>
+
+<section class="gut" style="padding-bottom:120px"><div class="wrap">
+  <div class="howto">
+    <div class="hstep"><span class="n">01</span><h4>무료 데이터 → 금융 수익화</h4><p>무료 ERP로 사업자 데이터를 모으고 그 데이터로 심사해 금융 수수료를 받습니다. 하나금융과의 AI 신용평가 공동 연구도 같은 흐름입니다.</p></div>
+    <div class="hstep"><span class="n">02</span><h4>세무사를 유통 채널로</h4><p>세무사가 수임처를 초대하면 사업자가 가입합니다. 세무사에게는 무료 툴과 세무사 찾기를 통한 신규 상담을 줍니다.</p></div>
+    <div class="hstep"><span class="n">03</span><h4>법인 → 개인사업자 확대</h4><p>최근 개인사업자까지 대상을 넓혔습니다. 다만 클로브금융은 아직 법인만 이용할 수 있습니다.</p></div>
+    <div class="hstep"><span class="n">04</span><h4>AI 에이전트·MCP 연동</h4><p>장부 데이터를 ChatGPT·Claude 같은 외부 AI에서 조회하도록 열어 두는 방향입니다.</p></div>
+  </div>
+</div></section>
+
+<section class="gut sec" id="detail" style="padding-top:0"><div class="wrap">
+  <div class="sec-h"><h2>연혁, 경쟁 구도, 리스크를<br>한 화면에서</h2><p>왼쪽 목록에서 보고 싶은 항목을 고르세요. 경쟁 구도는 검색 결과가 아닌 배경지식 기준입니다.</p></div>
+  <div class="band">
+    <div class="wm"><i aria-hidden="true"></i>clobe.review</div>
+    <div class="app">
+      <div class="side" role="tablist" aria-label="항목">
+        <div class="brandrow"><i aria-hidden="true"></i>기업 분석</div>
+        <div class="lbl">항목</div>
+        <button role="tab" aria-selected="true" data-k="hist">연혁 <small>12</small></button>
+        <button role="tab" aria-selected="false" data-k="comp">경쟁 구도 <small>4</small></button>
+        <button role="tab" aria-selected="false" data-k="risk">리스크 <small>4</small></button>
+        <div class="lbl">검증</div>
+        <button role="tab" aria-selected="false" data-k="check">숫자 확인 <small>4</small></button>
+      </div>
+      <div class="main" id="app-main" aria-live="polite"></div>
+    </div>
+  </div>
+</div></section>
+
+<section class="stmt gut" id="views"><div class="wrap">
+  <p class="reveal">같은 클로브라도 세무사와 사업자가 따져 볼 점은 다릅니다.</p>
+</div></section>
+
+<section class="gut" style="padding-bottom:120px"><div class="wrap">
+  <div class="trust">
+    <div class="tcard">
+      <span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h16M6 20V9l6-5 6 5v11"/><path d="M10 20v-6h4v6"/></svg></span>
+      <h3>세무사 입장</h3>
+      <ul><li><b>얻는 것:</b> 자료 요청·전표 입력 감소, 수임처 무제한 무료, 세무사 찾기로 신규 상담(회사 블로그 후기: 25배)</li><li><b>따져볼 것:</b> 고객 접점이 플랫폼으로 이동해 기장료 비교 압력</li><li>AI 전표 정확도 90.4% → 약 10건 중 1건 수정, 최종 책임은 세무사</li><li>수임처 동의·개인정보 위탁 관계 확인</li></ul>
+    </div>
+    <div class="tcard">
+      <span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></span>
+      <h3>사업자 입장</h3>
+      <ul><li><b>얻는 것:</b> 자금 현황·예상 부가세·세금계산서를 무료로, 매일 아침 자금일보</li><li><b>따져볼 것:</b> 클로브금융 할인율 비공개 → 연환산 비용을 은행 대출과 비교</li><li>클로브금융은 설립 6개월 이상 법인만 가능</li><li>공동인증서·계좌 권한을 맡기므로 보안과 약관 확인</li></ul>
+    </div>
+  </div>
+</div></section>
+
+<section class="gut sec" id="faq" style="padding-top:0"><div class="wrap">
+  <div class="sec-h"><h2>자주 묻는 질문</h2><p>과제 발표 때 나올 만한 질문을 모았습니다.<br>숫자는 회사 발표와 기사 기준입니다.</p></div>
+  <div class="faq">
+    <details open><summary>1. 클로브는 진짜 무료인가요? 그럼 어떻게 돈을 버나요?</summary>
+      <div class="ans"><p>클로브AI와 클로브커넥트는 가입비·월 이용료가 없습니다. 수익은 클로브금융의 장래매출채권 유동화 수수료에서 나옵니다. 요율은 공개되어 있지 않습니다.</p></div></details>
+    <details><summary>2. 무료 정책은 계속될 수 있나요?</summary>
+      <div class="ans"><p>회사는 FAQ에서 지속 제공을 약속합니다. 다만 수익 전체가 금융 실적에 달려 있어, 경기 둔화로 유동화 채권이 부실해지거나 규제가 바뀌면 유료화·기능 축소 압력이 생길 수 있습니다.</p></div></details>
+    <details><summary>3. 클로브가 세금 신고까지 대신 해주나요?</summary>
+      <div class="ans"><p>아닙니다. 클로브는 세무 신고, 조세 자문, 회계 감사 같은 세무·회계법인의 고유 업무는 직접 하지 않는다고 밝힙니다. 원천세·부가세 자료 정리와 홈택스 전자신고 파일까지 돕고, 신고는 세무대리인이 합니다.</p></div></details>
+    <details><summary>4. 경쟁사와 무엇이 다른가요?</summary>
+      <div class="ans"><p>캐시노트는 소상공인 매출관리, 삼쩜삼은 개인 환급·신고, 자비스는 기장 서비스를 직접 제공합니다. 클로브의 차별점은 무료 정책, 금융 수익모델, 세무사 네트워크의 결합입니다. 위하고·세무사랑과는 현재 데이터를 넘겨주는 보완 관계입니다(배경지식 기준).</p></div></details>
+    <details><summary>5. 과제에 인용하기 전에 확인할 숫자가 있나요?</summary>
+      <div class="ans"><ul><li>고객 수: 제품 페이지 "2만 개 이상", 연혁 "3만 개(2026.08)"</li><li>프리A 시점: 연혁 2026년 2월, 기사 2026년 4월 1일 보도</li><li>금융 거래액: 연혁 1,000억 원, 기사 누적 1,100억 원</li><li>외부 기사로 확인한 것은 투자와 하나금융 MOU뿐이고 나머지는 회사 발표</li></ul></div></details>
+  </div>
+</div></section>
+
+<section class="gut" style="padding-bottom:40px"><div class="wrap">
+  <div class="ctab"><h2>이 데이터 위에서 만든<br>우리 팀 결산 점검 스킬</h2><a class="dbtn" href="https://claude.ai/artifact/PDyS6ByT3dYtFtHEG2F8pn" target="_blank" rel="noopener">스킬 페이지 열기</a></div>
+</div></section>
+
+<footer class="gut foot"><div class="wrap">
+  <div class="fgrid">
+    <div><a class="mark" href="#top"><i aria-hidden="true"></i>clobe 분석</a><p style="margin-top:14px;font-size:14px;color:rgba(255,255,255,.5);max-width:22em">AX Builder Challenge 클로브 트랙 기업 분석 시안입니다.</p></div>
+    <div><h5>Company</h5><ul><li><a href="https://clobe.ai/" target="_blank" rel="noopener">클로브 메인</a></li><li><a href="https://clobe.ai/about/company" target="_blank" rel="noopener">회사소개·연혁</a></li><li><a href="https://clobe.ai/price" target="_blank" rel="noopener">가격</a></li><li><a href="https://clobe.ai/product/clobe-connect" target="_blank" rel="noopener">클로브커넥트</a></li><li><a href="https://clobe.ai/product/clobe-finance" target="_blank" rel="noopener">클로브금융</a></li></ul></div>
+    <div><h5>News</h5><ul><li><a href="https://www.unicornfactory.co.kr/article/2026040110211553826" target="_blank" rel="noopener">프리A 134억 (유니콘팩토리)</a></li><li><a href="https://www.hankyung.com/article/202603112489r" target="_blank" rel="noopener">하나금융 MOU (한국경제)</a></li><li><a href="https://www.venturesquare.net/1045325/" target="_blank" rel="noopener">MOU (벤처스퀘어)</a></li><li><a href="https://demoday.co.kr/funding/insights/89" target="_blank" rel="noopener">투자 분석 (데모데이)</a></li></ul></div>
+    <div><h5>Related</h5><ul><li><a href="https://claude.ai/artifact/PDyS6ByT3dYtFtHEG2F8pn" target="_blank" rel="noopener">결산 구멍 찾기 스킬</a></li><li><a href="https://clobe.ai/blog/clobe-connect-customer-interview-dasung-tax" target="_blank" rel="noopener">세무사 후기: 다성</a></li><li><a href="https://clobe.ai/blog/clobe-connect-customer-interview-seiltax" target="_blank" rel="noopener">세무사 후기: 세일택스</a></li></ul></div>
+  </div>
+  <div class="fbot"><span>클로브 홈페이지의 구성·색·서체를 참고한 과제용 시안이며 클로브(주식회사 브이원씨)의 공식 자료가 아닙니다.</span><span>2026.11.16</span></div>
+</div></footer>
+
+<script>
+(function(){
+  var reveals=[].slice.call(document.querySelectorAll(".reveal"));
+  reveals.forEach(function(p){
+    var words=p.textContent.trim().split(/\s+/);
+    p.textContent="";
+    words.forEach(function(w,i){var s=document.createElement("span");s.className="w";s.textContent=w;p.appendChild(s);if(i<words.length-1)p.appendChild(document.createTextNode(" "));});
+  });
+  var reduce=window.matchMedia&&window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  function paint(){
+    var vh=window.innerHeight||800;
+    reveals.forEach(function(p){
+      var r=p.getBoundingClientRect(), ws=p.querySelectorAll(".w");
+      var prog=reduce?1:Math.min(1,Math.max(0,(vh*0.85-r.top)/(r.height+vh*0.35)));
+      var n=Math.round(prog*ws.length);
+      for(var i=0;i<ws.length;i++) ws[i].classList.toggle("on",i<n);
+    });
+  }
+  window.addEventListener("scroll",paint,{passive:true});window.addEventListener("resize",paint);paint();
+
+  function esc(s){return String(s).replace(/[&<>"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
+  function table(head,rows){return '<div class="tw"><table><tr>'+head.map(function(h){return '<th>'+h+'</th>'}).join("")+'</tr>'+rows.map(function(r){return '<tr>'+r.map(function(c,i){return '<td'+(i===0?' class="c"':'')+'>'+c+'</td>'}).join("")+'</tr>'}).join("")+'</table></div>'}
+  var P={
+    hist:function(){
+      var R=[["2021.12","브이원씨 설립",""],["2022.03","레베뉴마켓(현 클로브금융) 출시",""],["2022.11","시드 34억 원",""],["2024.06","클로브AI 전면 무료화",'<span class="v tidy">전환점</span>'],["2024.09","사모펀드 1호, 금융 거래액 300억 원",""],["2025.04","사모펀드 2호",""],["2025.12","고객 6,000개, 금융 거래액 1,000억 원",""],["2026.02","프리A 134억 원",'<span class="v tidy">전환점</span>'],["2026.03","고객 10,000개, 하나금융그룹 MOU",""],["2026.06","고객 20,000개, ISMS 인증",""],["2026.08","고객 30,000개",""],["2026.10","세무대리인 파트너 1,000곳",'<span class="v tidy">전환점</span>']];
+      return '<div><h4>연혁 2021 → 2026</h4><p class="meta">회사소개 페이지 연혁 기준</p></div><div class="stats"><div class="st"><small>설립</small><b>2021</b></div><div class="st"><small>누적 투자</small><b>168억</b></div><div class="st"><small>고객</small><b>3만</b></div><div class="st"><small>파트너</small><b>1,000</b></div><div class="st"><small>금융 거래액</small><b>1,000억+</b></div></div>'+table(["시점","내용","구분"],R);
+    },
+    comp:function(){
+      var R=[["사업자 경영관리","캐시노트 (한국신용데이터)","소상공인 매출관리 중심. 클로브는 법인 재무·ERP와 금융 연계가 강점"],["개인 세금 신고","삼쩜삼 (자비스앤빌런즈)","개인 환급·신고 중심. 클로브는 세무사와 협업하는 구조"],["기장 자동화","자비스","기장 서비스를 직접 제공. 클로브는 세무 고유 업무는 하지 않는다고 명시"],["세무 소프트웨어","더존 위하고, 세무사랑","현재는 클로브가 데이터를 모아 이들 프로그램에 넘기는 보완 관계"]];
+      return '<div><h4>경쟁 구도</h4><p class="meta">검색 결과가 아닌 배경지식 기준 · 차별점은 무료 정책 + 금융 수익모델 + 세무사 네트워크</p></div>'+table(["영역","주요 서비스","클로브와의 차이"],R);
+    },
+    risk:function(){
+      var R=[["높음",'<span class="v miss">높음</span> 금융 부문의 경기 민감도',"매출이 꺾이면 유동화 채권이 부실해질 수 있고, 수익 전체가 여기에 걸려 있음"],["높음",'<span class="v miss">높음</span> 규제 변화',"장래매출채권 유동화를 대출로 볼지에 따라 규제가 달라질 수 있음"],["보통",'<span class="v tax">보통</span> 무료 정책 유지',"금융 수익이 줄면 유료화나 기능 축소 압력"],["보통",'<span class="v tax">보통</span> 세무사 업계 반발',"플랫폼 종속과 기장료 비교 경쟁 우려"]];
+      return '<div><h4>리스크</h4><p class="meta">발표 때 질문받기 쉬운 순서</p></div>'+table(["수준","항목","내용"],R.map(function(r){return [r[0],r[1],esc(r[2])]}));
+    },
+    check:function(){
+      var R=[["고객 수","제품 페이지 \"2만 개 이상\"","연혁 \"3만 개(2026.08)\""],["프리A 시점","연혁 2026년 2월","기사 2026년 4월 1일 보도"],["금융 거래액","연혁 1,000억 원","기사 누적 1,100억 원"],["외부 확인","투자·하나금융 MOU만 기사로 확인","나머지는 회사 자체 발표"]];
+      return '<div><h4>인용 전 숫자 확인</h4><p class="meta">출처마다 값이 다른 항목</p></div>'+table(["항목","출처 A","출처 B"],R.map(function(r){return r.map(esc)}));
+    }
+  };
+  var main=document.getElementById("app-main");
+  var tabs=[].slice.call(document.querySelectorAll(".side [role=tab]"));
+  tabs.forEach(function(t){t.addEventListener("click",function(){tabs.forEach(function(o){o.setAttribute("aria-selected",o===t?"true":"false")});main.innerHTML=P[t.getAttribute("data-k")]()})});
+  main.innerHTML=P.hist();
+})();
+</script>
+
+</body></html>
