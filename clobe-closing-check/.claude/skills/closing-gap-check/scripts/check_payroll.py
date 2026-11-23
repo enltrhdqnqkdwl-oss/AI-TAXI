@@ -64,6 +64,12 @@ def run_payroll(j, evidence_dir, year, cdate, cfg, pre=False):
     sal = j[j["account"].isin(sal_accts)].copy()
     sal["월"] = sal["date"].dt.strftime("%Y-%m")
     led = sal.groupby("월")["debit"].sum()
+    # v3.9: 건설업 '노무비'처럼 급여 목록 밖의 원가 인건비 계정(급여대장 인원이 원가로 잡히는 경우)
+    cost_names = sorted(a for a in set(j["account"]) - sal_accts if any(w in a for w in ("노무비", "임금", "잡급", "인건비"))
+                        and not any(x in a for x in ("미지급", "충당", "퇴직")))
+    cost = j[j["account"].isin(cost_names)].copy()
+    cost["월"] = cost["date"].dt.strftime("%Y-%m")
+    cost_led = cost.groupby("월")["debit"].sum()
     ys = str(year)
     p_y = p[p["귀속"].str[:4] == ys]
     if p_y.empty:
@@ -103,9 +109,24 @@ def run_payroll(j, evidence_dir, year, cdate, cfg, pre=False):
                                f"(실제 금액은 귀속 {close_g} 급여대장으로 확정). 결산월 미지급비용 계상 {accrued:,.0f}원",
                                est, ACC_KR, TAX_KR,
                                f"{cdate:%m/%d} (차) 급여 / (대) 미지급비용 — 귀속 {close_g} 급여대장 지급합계로 확정"))
+    # v3.9: 같은 귀속월이라도 일부(예: 성과급)만 다음 해에 주면, 다음 해 지급분만 미지급 대상이고 나머지는 그해 지급월로 대조한다
+    nxt_amt = p_y[p_y["지급"].dt.year > year].groupby("귀속")["금액"].sum()
+    in_paid = p_y[p_y["지급"].dt.year <= year].groupby("귀속")["지급"].max()
     for g, r in by.iterrows():
         g_amt, paid = int(r["금액"]), r["지급"]
-        if basis == "pay" and paid.year > year:
+        part_next = int(nxt_amt.get(g, 0))
+        if basis == "pay" and paid.year > year and 0 < part_next < g_amt:
+            if accrued >= part_next - tol:
+                ok.append({"기준": "E-1", "내용": f"귀속 {g} 중 다음 해 지급분 {part_next:,}원",
+                           "정상으로 본 이유": f"결산월 미지급비용 계상 {accrued:,.0f}원이 있어 그해 비용으로 잡은 것으로 봄"})
+            else:
+                cands.append(_cand("E-1", "급여 미지급비용 계상" if pre else "인건비 누락(미지급 급여)",
+                                   "결산정리 필요" if pre else "누락 의심", f"급여(귀속 {g}), 미지급비용",
+                                   f"급여대장 귀속 {g} 지급합계 {g_amt:,}원 중 {part_next:,}원(상여 등)을 다음 해에 지급. 장부는 급여를 지급월에 잡고 있어 "
+                                   f"그 부분이 {ys}년 비용에 빠짐(나머지 {g_amt - part_next:,}원은 그해 지급). 결산월 미지급비용 계상 {accrued:,.0f}원",
+                                   part_next, ACC_KR, TAX_KR, f"{cdate:%m/%d} (차) 상여금(또는 급여) / (대) 미지급비용 — 급여대장 귀속 {g} 다음 해 지급분으로"))
+            g_amt, paid = g_amt - part_next, in_paid[g]
+        elif basis == "pay" and paid.year > year:
             # 결산월 귀속분을 다음 해에 지급: 결산일에 비용·미지급비용을 잡아야 그해 비용이 됨
             if accrued >= g_amt - tol:
                 ok.append({"기준": "E-1", "내용": f"귀속 {g} 급여 {g_amt:,}원 — {paid:%Y-%m-%d} 지급",
@@ -123,6 +144,12 @@ def run_payroll(j, evidence_dir, year, cdate, cfg, pre=False):
             continue
         book = int(round(float(led.get(m, 0))))
         if abs(book - g_amt) <= tol:
+            continue
+        cost_amt = int(round(float(cost_led.get(m, 0))))
+        if book > 0 and g_amt - book > tol and cost_amt >= g_amt - book - tol:
+            ok.append({"기준": "E-1", "내용": f"귀속 {g} 급여대장 {g_amt:,}원, 장부 {m} 급여 계정 {book:,}원(차이 {g_amt - book:,}원)",
+                       "정상으로 본 이유": f"같은 달 원가 인건비 계정({', '.join(cost_names)}) 차변 {cost_amt:,}원이 차이보다 커서 현장·생산 인원 급여를 "
+                                    "원가 계정에 잡은 것으로 봄(일용 노임이 섞여 있을 수 있어 급여대장 부서로 확인)"})
             continue
         verdict = "누락 의심" if book == 0 else "확인 필요"
         cands.append(_cand("E-1", "인건비 누락" if book == 0 else "인건비 금액 차이", verdict, f"급여({m})",
@@ -144,6 +171,9 @@ def run_payroll(j, evidence_dir, year, cdate, cfg, pre=False):
     sal["코드"] = sal["account_code"].astype(str).str.replace(r"\.0$", "", regex=True)
     mfg = sal[sal["코드"].str.startswith(tuple(K["mfg_cost_code_prefixes"]))]
     mfg_m = mfg.groupby("월")["debit"].sum()
+    # v3.9: 노무비 같은 원가 인건비 계정은 이름 자체가 생산·공사 인건비라 코드와 상관없이 생산 인건비로 함께 본다
+    # (건설업 공사원가는 6xxx 코드라 제조원가 5xxx 규칙에 안 걸림. 일용 노임이 섞여 더 클 수 있음)
+    cost_mfg_m = cost_led
     for g, grp in p_y.groupby("귀속"):
         paid = grp["지급"].max()
         m = paid.strftime("%Y-%m") if basis == "pay" else g
@@ -153,11 +183,26 @@ def run_payroll(j, evidence_dir, year, cdate, cfg, pre=False):
         book = int(round(float(mfg_m.get(m, 0))))
         if abs(want - book) <= tol:
             continue
+        extra_cost = int(round(float(cost_mfg_m.get(m, 0))))
+        if extra_cost > 0 and book + extra_cost >= want - tol:
+            continue  # 생산 인원 급여를 원가 인건비 계정(노무비 등)에 잡음 — 분류는 맞음
         cands.append(_cand("E-2", "인건비 계정 분류(제조원가·판관비)", "확인 필요", f"급여({m}) 제조원가·판관비",
                            f"급여대장 귀속 {g} 생산 부서({', '.join(sorted(set(grp['부서']) & set(prod['부서'])))}) 지급합계 {want:,}원, "
                            f"장부 {m} 제조원가 급여 계정 차변 {book:,}원, 차이 {want - book:,}원",
                            want - book, ACC_MFG, TAX_KR,
                            "생산 부서 인건비는 제조원가(임금 등) 계정으로, 관리·영업 부서는 판관비(급여 등) 계정으로 대체"))
+    # v3.9: 같은 원인(생산 인건비가 제조원가에 한 번도 안 감)으로 3개월 이상 걸리면 한 건으로 묶는다(보고서가 길어지지 않게)
+    e2 = [c for c in cands if c["기준"] == "E-2"]
+    if len(e2) >= 3:
+        months = sorted(c["위치"][3:10] for c in e2)
+        total = sum(int(c["금액"]) for c in e2)
+        merged = _cand("E-2", "인건비 계정 분류(제조원가·판관비)", "확인 필요", f"급여({months[0]}~{months[-1]}) 제조원가·판관비",
+                       f"{len(e2)}개월 모두 급여대장 생산 부서 인건비와 장부 제조원가 급여 계정이 다름 — 차이 합계 {total:,}원"
+                       f"(달별: " + ", ".join(f"{c['위치'][3:10]} {int(c['금액']):,}원" for c in sorted(e2, key=lambda c: c['위치'])) + ")",
+                       total, ACC_MFG, TAX_KR,
+                       "생산 부서 인건비는 제조원가(임금 등) 계정으로, 관리·영업 부서는 판관비(급여 등) 계정으로 대체. 매달 같은 패턴이면 계정 설정부터 확인")
+        cands = [c for c in cands if c["기준"] != "E-2"] + [merged]
+        notes.append(f"인건비 분류(E-2): 같은 원인으로 {len(e2)}개월이 걸려 한 건으로 묶음")
     return cands, notes, skipped, ok
 
 

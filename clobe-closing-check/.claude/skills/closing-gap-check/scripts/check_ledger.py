@@ -289,16 +289,28 @@ def run(ledger, cfg, company_info=None):
              "suspense_payment": "가지급금", "suspense_receipt": "가수금"}
     all_names = set(j["account"]) | (set(b["account"]) if b is not None else set())
     auto = []
+    # v3.9: 계정 성격을 아는 장부면 묶음과 성격이 다른 계정은 연결하지 않는다(예: '건물관리비'(비용)가 '건물'(유형자산)에 붙던 오연결)
+    bnat = (dict(zip(b["account"], b["nature"].astype(str))) if b is not None and "nature" in b.columns else {})
+    want_nat = {"tangible_assets": "자산", "receivables": "자산", "suspense_payment": "자산", "suspense_receipt": "부채",
+                "prepaid_targets": "비용", "recurring_expenses": "비용", "repair_expense": "비용", "welfare_like": "비용",
+                "interest_expense": "비용"}
+    blocked = []
     for g in A.get("fuzzy_groups", []):
         listed = A[g]
         extra = sorted(a for a in all_names if a not in listed and any(n in a for n in listed)
                        and not any(x in a for x in A.get("fuzzy_exclude", [])))
+        mism = [a for a in extra if bnat.get(a) and g in want_nat and bnat[a] != want_nat[g]]
+        if mism:
+            blocked.append(f"{label.get(g, g)} ✕ {', '.join(f'{a}({bnat[a]})' for a in mism)}")
+            extra = [a for a in extra if a not in mism]
         if extra:
             A[g] = list(listed) + extra
             auto.append(f"{label.get(g, g)} ← {', '.join(extra)}")
     if auto:
         notes.append("이름이 비슷해 자동으로 점검 대상에 연결한 계정: " + " / ".join(auto)
                      + " (잘못 연결됐으면 담당자 확인 후 config.json에서 조정)")
+    if blocked:
+        notes.append("이름은 비슷하지만 계정 성격이 달라 연결하지 않은 계정: " + " / ".join(blocked))
 
     def is_contra(name):
         return any(k in name for k in A["contra_keywords"])
@@ -475,7 +487,8 @@ def run(ledger, cfg, company_info=None):
         avg = rows["debit"].sum() / 12
         for idx, r in rows.iterrows():
             big = acc in A["prepaid_targets"] and avg > 0 and r["debit"] >= T["prepaid_multiple"] * avg
-            nextp = any(int(y) > cdate.year for y in pat.findall(r["memo"]))
+            nextp = any(int(m_.group(1)) > cdate.year and not re.search(r"(만기|상환|만료|약정)\s*[:：]?\s*$", r["memo"][max(0, m_.start() - 6):m_.start()])
+                        for m_ in pat.finditer(r["memo"]))  # v3.9: '만기 2026.09.30'은 기간 표기가 아님
             if not (big or nextp) or idx in seen:
                 continue
             seen.add(idx)
@@ -495,8 +508,12 @@ def run(ledger, cfg, company_info=None):
         recv = [a for a in A["receivables"] if closing.get(a, 0) > 0]
         allow = sum(abs(v) for k, v in closing.items() if A["allowance_keyword"] in k)
         if recv and allow == 0 and dsum(A["bad_debt_expense"]) == 0:
-            add("B-4", "누락 의심", "대손충당금",
-                f"매출채권({', '.join(recv)}) 기말 {bal(recv):,.0f}원, 대손충당금 0원, 대손상각비 0원", bal(recv))
+            # v3.9: 받아 둔 임대보증금 등이 매출채권보다 많으면 회수가 담보돼 설정액이 0원일 수 있어 '확인 필요'로 낮춤
+            dep = sum(v for k, v in closing.items() if "보증금" in k and nature.get(k) == "부채" and v > 0)
+            secured = dep >= bal(recv) > 0
+            add("B-4", "확인 필요" if secured else "누락 의심", "대손충당금",
+                f"매출채권({', '.join(recv)}) 기말 {bal(recv):,.0f}원, 대손충당금 0원, 대손상각비 0원"
+                + (f" — 받은 보증금 {dep:,.0f}원이 매출채권보다 많아 회수가 담보됐을 수 있음(개별 회수 가능성 확인)" if secured else ""), bal(recv))
     if (j["partner"] != "").any():
         rj = j[j["account"].isin(A["receivables"])]
         stale_total = 0
@@ -527,7 +544,7 @@ def run(ledger, cfg, company_info=None):
         if ret == 0:
             add("B-5", "확인 필요", ", ".join(A["retirement_expense"]),
                 f"급여 {sal:,.0f}원 지급, 퇴직연금 유형 '{pension}'인데 퇴직급여(DC 기여금) 0원",
-                law=LAW_B5_DC)
+                sal, law=LAW_B5_DC)   # v3.9: 근거 금액 = 당기 급여 합계(체험 페이지 v3.8과 같게)
         elif unchanged:
             exceptions.append({"기준": "B-5", "내용": "퇴직급여충당부채 변동 없음",
                                "정상으로 본 이유": f"퇴직연금 유형 '{pension}', 퇴직급여(기여금) {ret:,.0f}원 계상 "
@@ -535,7 +552,7 @@ def run(ledger, cfg, company_info=None):
     elif sal > 0 and ret == 0:
         if unchanged:
             add("B-5", "확인 필요", ", ".join(rl),
-                f"급여 {sal:,.0f}원 지급, 퇴직급여 0원, 충당부채 변동 없음, 퇴직연금 유형 '{pension or '정보 없음'}'")
+                f"급여 {sal:,.0f}원 지급, 퇴직급여 0원, 충당부채 변동 없음, 퇴직연금 유형 '{pension or '정보 없음'}'", sal)
             if not pension:
                 skipped.append({"기준": "B-5 예외", "이유": "퇴직연금 유형 정보가 없어 DC형 예외 여부를 판단하지 못함"})
         elif all(credit_sum.get(a, 0) == 0 for a in rl) and sum(debit_sum.get(a, 0) for a in rl) > 0:
@@ -543,7 +560,7 @@ def run(ledger, cfg, company_info=None):
             used = sum(debit_sum.get(a, 0) for a in rl)
             add("B-5", "확인 필요", ", ".join(rl),
                 f"급여 {sal:,.0f}원 지급, 퇴직급여 0원, 퇴직급여충당부채는 기중 퇴직금 지급(차변) {used:,.0f}원만 있고 "
-                f"당기 설정(대변) 없음, 퇴직연금 유형 '{pension or '정보 없음'}'")
+                f"당기 설정(대변) 없음, 퇴직연금 유형 '{pension or '정보 없음'}'", sal)
 
     # B-6 가지급금·가수금
     ceo = str(pick(comp, ck["ceo_name"]) or "").strip()
@@ -758,6 +775,8 @@ def run(ledger, cfg, company_info=None):
 
     global LAST_JOURNAL   # v3.7: --evidence-dir 인건비 대조(check_payroll.py)가 같은 전표를 다시 읽지 않도록
     LAST_JOURNAL = j
+    global LAST_STATE     # v3.9: 추가 결산 포인트(check_extra.py)가 같은 잔액을 쓰도록
+    LAST_STATE = {"closing": closing, "opening": opening, "nature": nature, "has_bal": has_bal, "cdate": cdate, "pre": pre}
     return {
         "장부": str(ledger), "결산일": f"{cdate:%Y-%m-%d}", "결산 단계": "결산 전" if pre else (stage_raw or "결산 후(기본)"),
         "전표 줄 수": int(len(j)), "계정 수": int(len(all_acc)),
@@ -819,6 +838,7 @@ def main():
     ap.add_argument("--evidence-dir", default=None,
                     help="회사 증빙 폴더(신고내역조회·급여대장). 주면 원천세 신고자료(W-1~W-3)도 점검")
     ap.add_argument("--as-of", default=None, help="자료 기준일 YYYY-MM-DD(없으면 회사 정보 '자료 기준일' → 마지막 신고 접수일)")
+    ap.add_argument("--extra", action="store_true", help="보류 중인 추가 결산 포인트(check_extra.py: B-11~B-16, A-4, V-1, V-2)도 함께 점검(기본 꺼짐)")
     a = ap.parse_args()
     auto_fmt = None
     if not a.format:
@@ -847,6 +867,15 @@ def main():
         from check_payroll import run_payroll   # v3.7 인건비 대조(E-1·E-2)
         c, n, s, ok = run_payroll(LAST_JOURNAL, a.evidence_dir, year, pd.to_datetime(res["결산일"]), cfg,
                                   pre=res.get("결산 단계") == "결산 전")
+        res["후보"] += c
+        res["데이터 참고사항"] += n
+        res["점검하지 못한 기준"] += s
+        res["정상으로 본 예외"] += ok
+    # 보류(v3.9): 추가 결산 포인트(check_extra.py)는 --extra를 줄 때만 점검한다. 기본 결과는 18개 기준 그대로.
+    if a.extra:
+        sys.path.insert(0, str(HERE / "scripts"))
+        from check_extra import run_extra
+        c, n, s, ok = run_extra(LAST_JOURNAL, LAST_STATE, cfg, res.get("결산 단계") == "결산 전", a.ledger, a.evidence_dir)
         res["후보"] += c
         res["데이터 참고사항"] += n
         res["점검하지 못한 기준"] += s

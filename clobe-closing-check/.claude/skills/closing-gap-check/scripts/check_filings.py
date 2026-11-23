@@ -174,6 +174,10 @@ def run_filings(evidence_dir, year=None, as_of=None, cfg=None):
         dates = pd.to_datetime(filed["접수일시"], errors="coerce").dropna()
         as_of = dates.max().date() if len(dates) else date(year + 1, 1, 1)
         notes.append(f"자료 기준일을 받지 않아 마지막 신고 접수일({as_of:%Y-%m-%d})을 기준일로 봄 — 그 뒤 기한인 명세서는 '제출 예정'으로 표시")
+        lag = (date.today() - as_of).days
+        if lag > 45:  # v3.9: 오늘 점검하는데 기준일이 몇 달 전이면 '제출 예정'이 실제로는 기한이 지난 것일 수 있다
+            notes.append(f"자료 기준일이 오늘보다 {lag}일 앞섬({as_of:%Y-%m-%d}) — '제출 예정' 명세서 중 오늘까지 기한이 지난 것은 오늘 기준이면 "
+                         "'누락 의심'일 수 있음. 오늘 기준으로 보려면 자료 기준일(--as-of)을 오늘로 넣고 다시 점검")
     wh = wh[wh["지급연월"].astype(str).str[:4] == str(year)]
     notes.append(f"원천세 신고자료 점검: {year}년 지급분, 기준일 {as_of:%Y-%m-%d}, 기한이 토·일이면 다음 월요일로 봄(공휴일은 반영 안 함)")
 
