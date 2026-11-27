@@ -83,6 +83,8 @@ def run_extra(j, st, cfg, pre, ledger, evidence_dir=None):
     accts = set(j["account"]) | set(nature)
 
     def add(code, verdict, where, evidence, amount=None):
+        if code in ("B-16", "V-2"):
+            return   # v4.2: check_close.py가 기본으로 점검(중복 방지)
         kind = NAME[code]
         if pre and code in PRE_TODO and verdict == "누락 의심":
             verdict, kind = "결산정리 필요", PRE_NAME[code]

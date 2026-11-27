@@ -874,7 +874,7 @@ def main():
     ap.add_argument("--evidence-dir", default=None,
                     help="회사 증빙 폴더(신고내역조회·급여대장). 주면 원천세 신고자료(W-1~W-3)도 점검")
     ap.add_argument("--as-of", default=None, help="자료 기준일 YYYY-MM-DD(없으면 회사 정보 '자료 기준일' → 마지막 신고 접수일)")
-    ap.add_argument("--extra", action="store_true", help="보류 중인 추가 결산 포인트(check_extra.py: B-11~B-16, A-4, V-1, V-2)도 함께 점검(기본 꺼짐)")
+    ap.add_argument("--extra", action="store_true", help="보류 중인 추가 결산 포인트(check_extra.py: B-11~B-15, A-4, V-1)도 함께 점검(기본 꺼짐)")
     a = ap.parse_args()
     auto_fmt = None
     if not a.format:
@@ -924,7 +924,14 @@ def main():
     res["데이터 참고사항"] += n
     res["점검하지 못한 기준"] += s
     res["정상으로 본 예외"] += ok
-    # 보류(v3.9): 추가 결산 포인트(check_extra.py)는 --extra를 줄 때만 점검한다. 기본 결과는 18개 기준 그대로.
+    # v4.2: 결산 실무 실수(B-6 동시 잔액, B-16·V-2 보류 해제, B-17 채권→가지급금, B-18 매출원가율 급변) — 장부만으로
+    from check_close import run_close
+    c, n, s, ok = run_close(LAST_JOURNAL, LAST_STATE, cfg, res.get("결산 단계") == "결산 전")
+    res["후보"] += c
+    res["데이터 참고사항"] += n
+    res["점검하지 못한 기준"] += s
+    res["정상으로 본 예외"] += ok
+    # 보류(v3.9): 추가 결산 포인트(check_extra.py)는 --extra를 줄 때만 점검한다(B-16·V-2는 v4.2에서 기본으로 옮김).
     if a.extra:
         sys.path.insert(0, str(HERE / "scripts"))
         from check_extra import run_extra

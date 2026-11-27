@@ -41,7 +41,7 @@ FONT = "맑은 고딕"
 PRIORITY = {"누락 의심": 1, "오류 의심": 1, "중복 의심": 1, "세무 리스크 경고": 2, "결산정리 필요": 2, "제출 예정": 2,
             "확인 필요": 3, "정리 필요": 4}
 PRIORITY_LABEL = {1: "1 (먼저)", 2: "2", 3: "3", 4: "4"}
-CODE_ORDER = ["B-1", "B-2", "B-3", "B-4", "B-5", "B-6", "B-7", "B-8", "B-9", "B-10", "B-11", "B-12", "B-13", "B-14", "B-15", "B-16",
+CODE_ORDER = ["B-1", "B-2", "B-3", "B-4", "B-5", "B-6", "B-7", "B-8", "B-9", "B-10", "B-11", "B-12", "B-13", "B-14", "B-15", "B-16", "B-17", "B-18",
               "A-1", "A-2", "A-3", "A-4", "E-1", "E-2", "W-1", "W-2", "W-3", "V-1", "V-2",
               "W-4", "T-1", "T-2", "X-1", "X-2", "X-3"]   # v3.9: 더미 시험 발견 기준 / v4.0: 통장·카드·세금계산서 / v4.1: 세무 리스크
 thin = Side(style="thin", color="BFBFBF")
@@ -100,7 +100,7 @@ def load_origin():
 
 
 ORIGIN_LABEL = {"과제": "과제 기본", "추가-결산정리": "팀 추가(결산정리)", "추가-기업요청": "팀 추가(클로브 요청)",
-                "보류": "보류 기준(--extra)"}
+                "추가-특강": "팀 추가(현장 실수)", "보류": "보류 기준(--extra)"}
 
 
 def base_code(code):
@@ -252,7 +252,7 @@ def main():
     origin = load_origin()
     oc = origin.get("기준", {})
     n_task = sum(1 for v in oc.values() if v.get("출처") == "과제")
-    n_add = sum(1 for v in oc.values() if v.get("출처") in ("추가-결산정리", "추가-기업요청"))
+    n_add = sum(1 for v in oc.values() if v.get("출처") in ("추가-결산정리", "추가-기업요청", "추가-특강"))
     n_new = len({base_code(f["기준"]) for f in keep} - set(oc))   # --extra로 나온 보류 기준
     held = {k: v for k, v in origin.get("보류 기준", {}).items() if not k.startswith("_")}
     oc = dict(oc, **{k: dict(v, 출처="보류") for k, v in held.items() if k in {base_code(f["기준"]) for f in keep}})
