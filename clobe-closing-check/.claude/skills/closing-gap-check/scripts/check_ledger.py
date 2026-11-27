@@ -471,6 +471,32 @@ def run(ledger, cfg, company_info=None):
                     f"차입금 기말 {bal(A['borrowings']):,.0f}원, {base}, 결산일까지 {gap}일 남음. 적요('{memo or '없음'}')에 "
                     f"결산월분까지 냈다는 표시가 없음. 직전 지급 간격 {period}일 기준 경과 이자 추정 {est:,.0f}원 (추정치 — 약정서로 확정)",
                     est, law=LAW_B2_INT)
+        elif n >= 12 and not (set(A["interest_expense"]) & flagged_b2):
+            # v4.1: 매달 이자를 내는 차입금도 결산월 마지막 지급일 뒤~결산일 경과 이자가 남는다. 대출처(거래처)마다 본다.
+            who = rows["partner"].where(rows["partner"] != "", "거래처 없음")
+            for p, g in rows.groupby(who):
+                g_cm = g[g["date"].dt.month == cm]
+                if g["date"].dt.month.nunique() < T["recurring_min_months"] or g_cm.empty:
+                    continue
+                last = g_cm["date"].max()
+                gap = (cdate - last).days
+                last_rows = g[g["date"] == last]
+                last_amt = float(last_rows["debit"].sum())
+                memo = " ".join(sorted(set(last_rows["memo"]) - {""}))
+                # 같은 대출처에 대출이 여럿이면 지급일이 섞이므로, 금액이 비슷한(±30%) 지급끼리 간격을 잰다
+                same = g[(g["debit"] - last_amt).abs() <= 0.3 * last_amt]
+                prev = same[same["date"] < last]["date"]
+                period = max((last - prev.max()).days, 1) if not prev.empty else 30
+                base = f"{p} 이자를 매달 냄 — 결산월 마지막 지급 {last:%Y-%m-%d} {last_amt:,.0f}원"
+                if gap <= T["accrued_interest_min_days"] or covers_month(memo, cm):
+                    exceptions.append({"기준": "B-2", "내용": base, "정상으로 본 이유":
+                                       f"결산일까지 {gap}일만 남아 경과 이자가 작음" if gap <= T["accrued_interest_min_days"]
+                                       else f"적요('{memo}')에 결산월({cm}월)분까지의 이자라고 적혀 있음"})
+                    continue
+                est = last_amt * gap / period
+                add("B-2", "확인 필요", f"이자비용 ({p})",
+                    f"차입금 기말 {bal(A['borrowings']):,.0f}원, {base}, 결산일까지 {gap}일 남음, 미지급비용 0원. "
+                    f"직전 지급 간격 {period}일 기준 경과 이자 추정 {est:,.0f}원 (추정치 — 약정서로 확정)", est, law=LAW_B2_INT)
 
     # B-3 선급비용
     # ① 보험료·임차료 등 큰 금액(월평균 6배 이상) ② 비용 계정 적요에 다음 해 기간 표기
@@ -490,7 +516,13 @@ def run(ledger, cfg, company_info=None):
             big = acc in A["prepaid_targets"] and avg > 0 and r["debit"] >= T["prepaid_multiple"] * avg
             nextp = any(int(m_.group(1)) > cdate.year and not re.search(r"(만기|상환|만료|약정)\s*[:：]?\s*$", r["memo"][max(0, m_.start() - 6):m_.start()])
                         for m_ in pat.finditer(r["memo"]))  # v3.9: '만기 2026.09.30'은 기간 표기가 아님
-            if not (big or nextp) or idx in seen:
+            # v4.1: 연 단위로 내는 보험료(자동차·화재·보증 등)는 월평균의 몇 배가 아니어도 결산일 뒤 기간분이 남는다
+            # (보험료 계정에 매달 4대보험이 섞이면 월평균이 커져 배수 조건으로는 안 잡힘). 납입일부터 1년 보장으로 보고 남은 일수를 계산.
+            left_days = (r["date"] + pd.DateOffset(years=1) - cdate).days
+            annual = (any(w in r["memo"] for w in K.get("annual_insurance", []))
+                      and not re.search(r"국민연금|건강보험|고용보험|산재보험|장기요양", r["memo"])
+                      and left_days > T.get("accrued_interest_min_days", 3) and r["date"] <= cdate)
+            if not (big or nextp or annual) or idx in seen:
                 continue
             seen.add(idx)
             if (r["voucher"] and r["voucher"] in pp_vouchers) or (r["partner"] and r["partner"] in pp_partners):
@@ -500,6 +532,9 @@ def run(ledger, cfg, company_info=None):
                 why.append(f"월평균 {avg:,.0f}원의 {r['debit'] / avg:.1f}배")
             if nextp:
                 why.append("적요에 다음 해 기간 표기")
+            if annual and not (big or nextp):
+                why.append(f"적요 '{r['memo']}'가 1년 단위 보험료로 보임 — 납입일부터 1년 보장이면 결산일 뒤 {left_days}일분 "
+                           f"미경과 추정 {r['debit'] * left_days / 365:,.0f}원(보험증권의 보장기간으로 확정)")
             tail = "선급비용 처리 기록 없음" if has_bal else "선급비용 잔액 정보 없음"
             add("B-3", "확인 필요", f"전표 {r['voucher']} ({r['date']:%Y-%m-%d}, {acc})",
                 f"{r['debit']:,.0f}원, " + ", ".join(why) + f", {tail}", r["debit"])
@@ -881,6 +916,14 @@ def main():
         res["데이터 참고사항"] += n
         res["점검하지 못한 기준"] += s
         res["정상으로 본 예외"] += ok
+    # v4.1: 세무 리스크(W-4 개인 이자 원천징수, T-1 비지정기부금, T-2 업무용승용차) — 장부만으로 보고, W-4 신고 대조는 증빙이 있을 때
+    sys.path.insert(0, str(HERE / "scripts"))
+    from check_tax import run_tax
+    c, n, s, ok = run_tax(LAST_JOURNAL, LAST_STATE, cfg, res.get("결산 단계") == "결산 전", a.ledger, a.evidence_dir)
+    res["후보"] += c
+    res["데이터 참고사항"] += n
+    res["점검하지 못한 기준"] += s
+    res["정상으로 본 예외"] += ok
     # 보류(v3.9): 추가 결산 포인트(check_extra.py)는 --extra를 줄 때만 점검한다. 기본 결과는 18개 기준 그대로.
     if a.extra:
         sys.path.insert(0, str(HERE / "scripts"))

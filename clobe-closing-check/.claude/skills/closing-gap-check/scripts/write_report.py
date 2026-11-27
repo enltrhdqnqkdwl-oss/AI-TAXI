@@ -43,7 +43,7 @@ PRIORITY = {"누락 의심": 1, "오류 의심": 1, "중복 의심": 1, "세무 
 PRIORITY_LABEL = {1: "1 (먼저)", 2: "2", 3: "3", 4: "4"}
 CODE_ORDER = ["B-1", "B-2", "B-3", "B-4", "B-5", "B-6", "B-7", "B-8", "B-9", "B-10", "B-11", "B-12", "B-13", "B-14", "B-15", "B-16",
               "A-1", "A-2", "A-3", "A-4", "E-1", "E-2", "W-1", "W-2", "W-3", "V-1", "V-2",
-              "X-1", "X-2", "X-3"]   # v3.9: 더미 시험 발견 기준 추가 / v4.0: 통장·카드·세금계산서 대조
+              "W-4", "T-1", "T-2", "X-1", "X-2", "X-3"]   # v3.9: 더미 시험 발견 기준 / v4.0: 통장·카드·세금계산서 / v4.1: 세무 리스크
 thin = Side(style="thin", color="BFBFBF")
 BORDER = Border(left=thin, right=thin, top=thin, bottom=thin)
 HEAD = PatternFill("solid", fgColor="1F4E78")
