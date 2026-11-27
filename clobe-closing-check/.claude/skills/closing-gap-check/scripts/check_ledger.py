@@ -872,6 +872,15 @@ def main():
         res["데이터 참고사항"] += n
         res["점검하지 못한 기준"] += s
         res["정상으로 본 예외"] += ok
+        from check_evidence import run_evidence   # v4.0 통장·카드·세금계산서 대조(X-1~X-3)
+        st = LAST_STATE or {}
+        c, n, s, ok = run_evidence(LAST_JOURNAL, a.evidence_dir, a.ledger, pd.to_datetime(res["결산일"]), cfg, res["후보"],
+                                   opening=st.get("opening") if st.get("has_bal") else None,
+                                   pre=res.get("결산 단계") == "결산 전")
+        res["후보"] += c
+        res["데이터 참고사항"] += n
+        res["점검하지 못한 기준"] += s
+        res["정상으로 본 예외"] += ok
     # 보류(v3.9): 추가 결산 포인트(check_extra.py)는 --extra를 줄 때만 점검한다. 기본 결과는 18개 기준 그대로.
     if a.extra:
         sys.path.insert(0, str(HERE / "scripts"))

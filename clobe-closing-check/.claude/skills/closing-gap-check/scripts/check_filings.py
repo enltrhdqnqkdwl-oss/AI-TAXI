@@ -262,7 +262,28 @@ def run_filings(evidence_dir, year=None, as_of=None, cfg=None):
         pay["과세"] = pay["지급합계"].map(money) - (pay[meal].map(money) if meal else 0)
         a01 = wh[wh["소득코드"] == "A01"].groupby("지급연월").agg(총지급액=("총지급액", "sum"), 인원=("인원", lambda s: sum(map(money, s))))
         a02_months = set(wh[wh["소득코드"] == "A02"]["지급연월"])
+        # v4.0: 반기 납부(지급연월 '2025-07~2025-12')는 그 기간 급여대장 합계와 맞춘다
+        span = {}
+        for key in a01.index:
+            ms = re.findall(r"(\d{4})-(\d{2})", str(key))
+            if len(ms) == 2:
+                (y1, m1), (y2, m2) = [(int(a), int(b)) for a, b in ms]
+                span[key] = {f"{y}-{m:02d}" for y in range(y1, y2 + 1) for m in range(1, 13)
+                             if (y, m) >= (y1, m1) and (y, m) <= (y2, m2)}
+        for key, months in span.items():
+            g = pay[pay["지급월"].isin(months)]
+            if g.empty:
+                continue
+            book, heads = int(g["과세"].sum()), g["사번"].nunique() if "사번" in g else g["성명"].nunique()
+            rep = int(a01.loc[key, "총지급액"])
+            if rep != book:
+                cands.append(_cand("W-2", "원천세 신고 금액 차이", "확인 필요", f"원천징수이행상황 {key} 근로소득(A01, 반기)",
+                                   f"급여대장 {key} 지급 과세 지급액 합계 {book:,}원, 반기 신고 {rep:,}원, 차이 {book - rep:,}원",
+                                   book - rep, LAW["withhold"], "급여대장과 반기 신고서를 대조해 차이 원인을 찾고, 신고가 틀렸으면 수정신고"))
+        covered = set().union(*span.values()) if span else set()
         for mon, g in sorted(pay.groupby("지급월")):
+            if mon in covered:
+                continue
             book, heads = int(g["과세"].sum()), g["사번"].nunique() if "사번" in g else len(g)
             if mon not in a01.index:
                 cands.append(_cand("W-2", "원천세 신고 누락", "누락 의심", f"원천징수이행상황 {mon} 근로소득(A01)",
@@ -297,9 +318,19 @@ def run_filings(evidence_dir, year=None, as_of=None, cfg=None):
         loc_months = {m.group(1) for v in loc.astype(str).values.ravel() for m in [re.search(r"지급\s*(\d{4}-\d{2})", v)] if m}
         tax_months = sorted(set(filed[(filed["세목"].astype(str) == "원천세") & (filed["납부(환급)세액"].map(money) > 0)]
                                 ["지급연월"].dropna().astype(str)))
+        loc_text = " ".join(loc.astype(str).values.ravel())
         for mon in [x for x in tax_months if x.startswith(str(year))]:
-            if mon not in loc_months:
-                y, m = int(mon[:4]), int(mon[5:])
+            # v4.0: 반기 납부는 지급연월이 '2025-07~2025-12'·'2025-상반기'처럼 기간으로 나옴 → 마지막 달로 기한을 잡는다
+            ms = re.findall(r"(\d{4})-(\d{2})", mon)
+            if ms:
+                y, m = int(ms[-1][0]), int(ms[-1][1])
+            elif re.search(r"상반기|하반기", mon):
+                y, m = int(mon[:4]), 6 if "상반기" in mon else 12
+            else:
+                continue
+            if mon in loc_months or mon in loc_text or f"{y}-{m:02d}" in loc_months:
+                continue
+            if True:
                 ny, nm = add_months(y, m, 1)
                 due = next_business(date(ny, nm, T["w_due_local_day"]))
                 cands.append(_cand("W-3", "지방소득세 특별징수 신고 누락", "누락 의심" if due < as_of else "제출 예정",
