@@ -1,0 +1,20 @@
+{
+  "name": "closing-check-ai-server",
+  "private": true,
+  "version": "1.0.0",
+  "description": "결산 구멍 찾기 체험 페이지의 AI 기능(Claude 검토·기준 대조)을 Claude 계정 없이 쓰게 해 주는 Cloudflare Worker",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.14.0"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261128.1",
+    "typescript": "^7.0.2",
+    "wrangler": "^4.169.0"
+  }
+}
