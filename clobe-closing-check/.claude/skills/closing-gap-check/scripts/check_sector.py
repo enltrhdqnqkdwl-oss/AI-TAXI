@@ -123,12 +123,14 @@ def run_sector(j, st, cfg, pre, ledger, evidence_dir, info, res):
     # ── 업종: 고른 것·회사 정보 + 장부 신호(건설·임대) ──
     inds = list(res.get("업종") or [])
     raw = " ".join(str(info.get(k, "")) for k in ("업종", "업태/종목", "업태", "종목")) if info else ""
+    if "기타 업종" in res:   # v4.4: 사용자가 '기타'를 고르면 건설·임대도 추정하지 않음(규칙은 장부·증빙 신호로 그대로 점검)
+        raw = ""
     rev_acc = {a for a in accts if nature.get(a) == "수익"}
     added = []
-    if (re.search(r"건설|공사|인테리어|실내건축", raw) or any(re.search(r"공사수입|공사수익|공사미수|공사선수|미청구공사", a) for a in accts)) and "건설" not in inds:
+    if "기타 업종" not in res and (re.search(r"건설|공사|인테리어|실내건축", raw) or any(re.search(r"공사수입|공사수익|공사미수|공사선수|미청구공사", a) for a in accts)) and "건설" not in inds:
         inds.append("건설")
         added.append("건설: " + ("회사 정보" if re.search(r"건설|공사|인테리어|실내건축", raw) else "공사수입·공사미수·공사선수 계정"))
-    if (re.search(r"임대|부동산", raw) or any(re.search(r"임대료수입|임대수입|임대수익|관리비수입", a) for a in rev_acc | accts)) and "임대" not in inds:
+    if "기타 업종" not in res and (re.search(r"임대|부동산", raw) or any(re.search(r"임대료수입|임대수입|임대수익|관리비수입", a) for a in rev_acc | accts)) and "임대" not in inds:
         inds.append("임대")
         added.append("임대: " + ("회사 정보" if re.search(r"임대|부동산", raw) else "임대료수입·관리비수입 계정"))
 

@@ -101,7 +101,7 @@ def load_origin():
 
 
 ORIGIN_LABEL = {"과제": "과제 기본", "추가-결산정리": "팀 추가(결산정리)", "추가-기업요청": "팀 추가(클로브 요청)",
-                "추가-특강": "팀 추가(현장 실수)", "추가-업종": "팀 추가(업종별)", "보류": "보류 기준(--extra)"}
+                "추가-특강": "팀 추가(현장 실수)", "추가-업종": "팀 추가(업종별)", "추가-실데이터": "팀 추가(실제 장부)", "보류": "보류 기준(--extra)"}
 
 
 def base_code(code):
@@ -254,7 +254,7 @@ def main():
     origin = load_origin()
     oc = origin.get("기준", {})
     n_task = sum(1 for v in oc.values() if v.get("출처") == "과제")
-    n_add = sum(1 for v in oc.values() if v.get("출처") in ("추가-결산정리", "추가-기업요청", "추가-특강", "추가-업종"))
+    n_add = sum(1 for v in oc.values() if v.get("출처") in ("추가-결산정리", "추가-기업요청", "추가-특강", "추가-업종", "추가-실데이터"))
     n_new = len({base_code(f["기준"]) for f in keep} - set(oc))   # --extra로 나온 보류 기준
     held = {k: v for k, v in origin.get("보류 기준", {}).items() if not k.startswith("_")}
     oc = dict(oc, **{k: dict(v, 출처="보류") for k, v in held.items() if k in {base_code(f["기준"]) for f in keep}})
@@ -264,8 +264,8 @@ def main():
         ("전표 줄 수 / 계정 수", f"{rev['전표 줄 수']} / {rev['계정 수']}"),
         ("지적 사항 (판정별)", f"{len(keep)}건 " + (", ".join(f"{k} {v}건" for k, v in by.items()) if by else "")),
         ("지적 사항 (기준별)", code_text),
-        ("업종", (", ".join(rev["업종"]) if rev.get("업종") else "정하지 못함") + f" — {rev.get('업종 근거', '')}. "
-         "업종별 기준(M·R·S·P)은 업종과 상관없이 장부 신호가 있으면 점검하고, 이 업종의 기준은 같은 우선순위 안에서 먼저 보여 줌. "
+        ("업종", (", ".join(rev["업종"]) if rev.get("업종") else ("기타" if "기타 업종" in rev else "정하지 못함")) + f" — {rev.get('업종 근거', '')}. "
+         "업종별 기준(M·R·S·P·C·L)은 업종과 상관없이 장부 신호가 있으면 점검하고, 이 업종의 기준은 같은 우선순위 안에서 먼저 보여 줌. "
          "업종 결산 포인트는 '업종 체크리스트' 시트"),
         ("지적 사항 (처리 시점별)", when_text),
         ("보는 순서", "지적 사항 시트는 우선순위 1(누락·오류·중복 의심) → 2(세무 리스크" + (", 결산정리 필요" if pre else "")

@@ -93,6 +93,11 @@ def won(x):
     return f"{x:,.0f}"
 
 
+COMMON_CHECK = [("유형자산 감가상각(B-1)", "B-1"), ("미지급비용·경과 이자(B-2)", "B-2"), ("선급비용 기간 귀속(B-3)", "B-3"),
+                ("대손충당금(B-4)", "B-4"), ("퇴직급여충당부채(B-5)", "B-5"), ("가지급금·가수금 정리(B-6)", "B-6"),
+                ("법인세비용(B-8)", "B-8"), ("부가세예수금·대급금 정리(B-9)", "B-9")]   # v4.4: 업종 '기타'일 때 체크리스트
+
+
 def parse_industry(text):
     """'제조', '서비스업 / 응용소프트웨어 개발', 'IT, 연구소' 같은 글에서 업종 목록을 읽는다."""
     t = str(text or "")
@@ -169,9 +174,25 @@ def run_industry(j, st, cfg, pre, ledger, evidence_dir, info, cands):
             if info.get(k):
                 raw = info.get(k)
                 break
+    # v4.4: 사용자가 '기타'(예: "기타:운수")를 고르면 장부로 업종을 추정하지 않는다(업종 규칙은 장부 신호로 그대로 점검)
+    other = None
+    if info and info.get("업종") and re.search(r"기타", str(info["업종"])):
+        rest = []
+        for part in re.split(r"[,，]", str(info["업종"])):
+            m = re.match(r"\s*기타\s*[:：(]?\s*(.*?)\)?\s*$", part)
+            if m:
+                other = m.group(1).strip()
+            else:
+                rest.append(part)
+        raw = ",".join(rest)
     chosen = parse_industry(raw) if raw else []
     guess, gwhy = infer_industry(j, st, A)
-    if chosen:
+    if other is not None and not chosen:
+        inds, basis = [], f"기타({other or '업종 이름 없음'}) — 직접 고름, 장부로 업종을 추정하지 않음"
+        if guess:
+            notes.append(f"업종을 '기타'로 골라 업종 핵심 표시는 하지 않음. 장부에는 {', '.join(guess)} 신호가 있어 그 업종 규칙도 그대로 점검함 — " +
+                         "; ".join(f"{g}: {gwhy[g]}" for g in guess))
+    elif chosen:
         inds, basis = chosen, f"선택·회사 정보({raw})"
         extra = [g for g in guess if g not in chosen]
         if extra:
@@ -383,7 +404,13 @@ def run_industry(j, st, cfg, pre, ledger, evidence_dir, info, cands):
             elif key in LAW or key in ("E-2", "B-1", "B-5", "B-16", "B-18"):
                 st_txt, why = "지적 없음", "규칙 점검에서 걸린 것 없음"
             checklist.append({"업종": ind, "항목": item, "상태": st_txt, "근거": why})
+    if other is not None and not chosen:   # 기타: 업종 공통 결산 포인트
+        for item, key in COMMON_CHECK:
+            checklist.append({"업종": f"기타({other})" if other else "기타", "항목": item,
+                              "상태": "지적 있음" if key in found else "지적 없음", "근거": f"{key} 지적 참고" if key in found else "규칙 점검에서 걸린 것 없음"})
     meta = {"업종": inds, "업종 근거": basis, "업종 체크리스트": checklist}
+    if other is not None and not chosen:
+        meta["기타 업종"] = other
     return out, notes, skipped, ok, meta
 
 
