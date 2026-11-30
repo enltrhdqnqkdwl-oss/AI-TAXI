@@ -4,7 +4,7 @@
 원칙(멘토 피드백: 놓침이 오탐보다 치명적)
 - 업종 규칙은 '고른 업종'이 아니라 '장부에 그 신호가 있는지'로 켠다. 업종을 잘못 골라도, 안 골라도 오류는 똑같이 찾는다.
 - 업종은 판정 문구·우선순위·체크리스트를 바꾼다. 고른(추정한) 업종 규칙의 지적은 '업종 핵심'으로 표시한다.
-- 건설업 기준(공사진행률·미청구공사)은 팀원이 따로 만드는 중이라 여기서는 업종 추정·체크리스트만 한다.
+- 건설(C-1·C-2)·임대(L-1·L-2) 기준은 v4.4 check_sector.py가 이어서 본다(check_ledger.py가 이 파일 다음에 부름).
 
 업종(5): 제조 / 연구소(기업부설연구소·연구개발전담부서) / IT(정보통신·소프트웨어) / 온라인·판매대행 / 건설
 기준(references/criteria.md 'I 업종별 점검' 절)
@@ -182,8 +182,6 @@ def run_industry(j, st, cfg, pre, ledger, evidence_dir, info, cands):
         notes.append(f"업종을 고르지 않아 장부로 {', '.join(guess)}(으)로 추정함 — 다르면 회사 정보 '업종'을 넣어 다시 점검하세요")
     else:
         inds, basis = [], "추정 못 함(업종 신호 부족)"
-    if "건설" in inds:
-        notes.append("건설업 기준(공사진행률·미청구공사·초과청구공사)은 팀원이 따로 만드는 중 — 지금은 공통 기준과 체크리스트만 봄")
 
     def add(code, verdict, where, evidence, amount=None):
         acc, tax, fix = LAW[code]

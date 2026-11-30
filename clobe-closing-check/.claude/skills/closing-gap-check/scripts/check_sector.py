@@ -124,10 +124,13 @@ def run_sector(j, st, cfg, pre, ledger, evidence_dir, info, res):
     inds = list(res.get("업종") or [])
     raw = " ".join(str(info.get(k, "")) for k in ("업종", "업태/종목", "업태", "종목")) if info else ""
     rev_acc = {a for a in accts if nature.get(a) == "수익"}
+    added = []
     if (re.search(r"건설|공사|인테리어|실내건축", raw) or any(re.search(r"공사수입|공사수익|공사미수|공사선수|미청구공사", a) for a in accts)) and "건설" not in inds:
         inds.append("건설")
+        added.append("건설: " + ("회사 정보" if re.search(r"건설|공사|인테리어|실내건축", raw) else "공사수입·공사미수·공사선수 계정"))
     if (re.search(r"임대|부동산", raw) or any(re.search(r"임대료수입|임대수입|임대수익|관리비수입", a) for a in rev_acc | accts)) and "임대" not in inds:
         inds.append("임대")
+        added.append("임대: " + ("회사 정보" if re.search(r"임대|부동산", raw) else "임대료수입·관리비수입 계정"))
 
     def add(code, verdict, where, evidence, amount=None):
         acc, tax, fix = LAW[code]
@@ -432,4 +435,7 @@ def run_sector(j, st, cfg, pre, ledger, evidence_dir, info, res):
             stt, why = ("지적 있음", f"{k} 지적 참고") if k in found else (("자료로 확인", "") if k is None else ("지적 없음", "규칙 점검에서 걸린 것 없음"))
             checklist.append({"업종": ind, "항목": item, "상태": stt, "근거": why})
     meta = {"업종": inds, "업종 체크리스트": checklist}
+    if added:   # v4.3 업종 근거에 건설·임대 근거를 붙인다(추정 못 함 → 장부로 추정)
+        basis = str(res.get("업종 근거") or "")
+        meta["업종 근거"] = ("장부로 추정(" + "; ".join(added) + ")") if (not basis or basis.startswith("추정 못 함")) else basis + "; 건설·임대 신호(" + "; ".join(added) + ")"
     return out, notes, skipped, ok, meta
