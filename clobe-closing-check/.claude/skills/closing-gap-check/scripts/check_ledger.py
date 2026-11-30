@@ -944,6 +944,15 @@ def main():
     res["점검하지 못한 기준"] += s
     res["정상으로 본 예외"] += ok
     res.update(meta)
+    # v4.4: 건설(C-1·C-2)·임대(L-1·L-2) 업종 점검과 공통 보강(A-1 오탐 제외, A-2·A-4·B-2·T-2 확장, X-4 거래처 오기)
+    from check_sector import run_sector
+    c, n, s, ok, meta = run_sector(LAST_JOURNAL, LAST_STATE, cfg, res.get("결산 단계") == "결산 전", a.ledger,
+                                   a.evidence_dir, info or {}, res)
+    res["후보"] += c
+    res["데이터 참고사항"] += n
+    res["점검하지 못한 기준"] += s
+    res["정상으로 본 예외"] += ok
+    res.update(meta)
     # 보류(v3.9): 추가 결산 포인트(check_extra.py)는 --extra를 줄 때만 점검한다(B-16·V-2는 v4.2에서 기본으로 옮김).
     if a.extra:
         sys.path.insert(0, str(HERE / "scripts"))

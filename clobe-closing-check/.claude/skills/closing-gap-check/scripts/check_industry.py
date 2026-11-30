@@ -270,7 +270,7 @@ def run_industry(j, st, cfg, pre, ledger, evidence_dir, info, cands):
             filed = None
     pay = jy[jy["account"].isin(fl_acc) & (jy["debit"] > 0)]
     if nature:
-        pay = pay[pay["account"].map(lambda a: nature.get(a, "비용") == "비용")]
+        pay = pay[pay["account"].map(lambda a: nature.get(a, "비용") == "비용").astype(bool)]   # v4.4: 지급 줄이 없으면 빈 object 열이 되어 열 선택으로 읽히던 버그
     vat_v = set(jy[jy["account"].str.contains("부가세대급금") & (jy["debit"] > 0)]["voucher"])
     for p, g in pay.groupby("partner"):
         p = str(p).strip()
