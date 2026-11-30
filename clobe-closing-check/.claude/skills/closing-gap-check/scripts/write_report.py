@@ -172,6 +172,8 @@ def validate(orig, rev):
             errs.append(f"{k}: '검토 의견'이 {sentence_count(b.get('검토 의견'))}문장 — {MAX_SENTENCES}문장 이하로 줄일 것"
                         "(왜 의심하는지 + 담당자가 확인할 것. 세법 효과 설명은 '세법 근거' 칸에 이미 있으니 빼기)")
         allowed = nums(a.get("근거 데이터")) | ({abs(int(a["금액"]))} if a.get("금액") is not None else set())
+        if a.get("계산 결과"):   # v4.5: calc_adjust.py가 계산한 금액은 써도 됨(스크립트 계산값)
+            allowed |= nums(json.dumps(a["계산 결과"], ensure_ascii=False))
         for fld in ("수정분개 제안", "검토 의견"):
             extra = {n for n in nums(b.get(fld)) if n >= 1000} - allowed
             if extra:
@@ -223,6 +225,7 @@ def main():
         return
 
     keep = [f for f in rev["후보"] if f["검토"] == "유지"]
+    orig_by = {f["번호"]: f for f in orig["후보"]}   # v4.5: 계산 결과는 원본(calc_adjust.py 출력)에서 가져옴
     # 우선순위 → 기준 순 → 원래 번호 순으로 정렬(같은 입력이면 항상 같은 순서)
     # v4.3: 같은 우선순위 안에서는 고른(추정한) 업종의 핵심 기준을 먼저
     keep.sort(key=lambda f: (PRIORITY.get(f["판정"], 9), 0 if f.get("업종 핵심") else 1,
@@ -311,6 +314,15 @@ def main():
     def src(f):
         return ORIGIN_LABEL.get(oc.get(base_code(f["기준"]), {}).get("출처", ""), "")
 
+    def fix_text(f):   # v4.5: calc_adjust.py 계산 결과를 수정분개 제안 아래에 붙임
+        base = f.get("수정분개 제안", f["바른 처리 예"])
+        x = f.get("계산 결과") or orig_by.get(f["번호"], {}).get("계산 결과")
+        if not x or not x.get("분개"):
+            return base + (f"\n\n[계산] {x['계산 근거']}" if x else "")
+        side = lambda s: ", ".join(f"{l['계정']} {l['금액']:,}" for l in x["분개"] if l["차대"] == s)
+        return (f"{base}\n\n[계산 완료] (차) {side('차')} / (대) {side('대')} — {x['계산 근거']}"
+                + (f" (가정: {x['가정']})" if x.get("가정") else ""))
+
     def ref_text(f):
         v = str(f.get("참고 자료", "") or "").strip()
         if v:
@@ -319,7 +331,7 @@ def main():
 
     rows = [[PRIORITY_LABEL.get(PRIORITY.get(f["판정"], 9), "-"), f["번호"], f["기준"], f["오류 유형"], f["판정"],
              timing(f, pre), point(f), src(f), f["위치"],
-             f["근거 데이터"], f.get("금액"), f.get("검토 의견", ""), f.get("수정분개 제안", f["바른 처리 예"]), ref_text(f),
+             f["근거 데이터"], f.get("금액"), f.get("검토 의견", ""), fix_text(f), ref_text(f),
              f["회계 근거"], f["세법 근거"], "", ""] for f in keep]
     table(w, hd, rows, [9, 7, 7, 18, 13, 16, 34, 14, 26, 44, 14, 40, 36, 34, 30, 34, 11, 24])
     yellow = PatternFill("solid", fgColor="FFF2CC")
@@ -392,6 +404,39 @@ def main():
         elif str(row[2]).startswith("팀 추가"):
             for c in range(1, 8):
                 g.cell(row=r, column=c).fill = PatternFill("solid", fgColor="E2EFDA")
+
+    # v4.5: 결산 계산(calc_adjust.py) — 감가상각 자산별 계산·이후 상각 일정, 법인세 연결 계산, 반영 후 다시 점검
+    kc = orig.get("결산 계산")
+    if kc:
+        k = wb.create_sheet("결산 계산")
+        info2 = [["수정분개 계산", f"{kc.get('수정분개 수', 0)}건"],
+                 ["법인세비용차감전이익", f"수정 전 {kc['수정 전 법인세비용차감전이익']:,}원 → 수정 후 {kc['수정 후 법인세비용차감전이익']:,}원"
+                  if kc.get("수정 전 법인세비용차감전이익") is not None else "계정 성격 정보가 없어 계산 못 함"],
+                 ["수정 후 당기순이익", f"{kc['수정 후 당기순이익']:,}원" if kc.get("수정 후 당기순이익") is not None else ""]]
+        for x in kc.get("입력이 필요한 지적", []):
+            info2.append([f"입력 필요 {x['번호']} {x['기준']}", x["필요한 것"]])
+        d = kc.get("다시 점검")
+        if d:
+            info2 += [["다시 점검", f"수정 후 장부로 다시 점검: 해결 {len(d['해결된 지적'])}건, 남음 {d['남은 지적 수']}건, 새로 생김 {len(d['새로 생긴 지적'])}건 ({d['설명']})"],
+                      ["해결된 지적", ", ".join(d["해결된 지적"]) or "없음"], ["새로 생긴 지적", ", ".join(d["새로 생긴 지적"]) or "없음"],
+                      ["수정 후 장부", Path(str(d["수정 후 장부"])).name]]
+        dep = [r for f in orig["후보"] for r in ((f.get("계산 결과") or {}).get("자산별 감가상각") or [])]
+        rows2 = info2 + [["", ""]]
+        table(k, ["항목", "내용"], rows2, [26, 110])
+        if dep:
+            top = len(rows2) + 3
+            hd2 = ["자산", "방법", "내용연수", "잔존가치", "취득원가", "올해 취득", "기초 감가상각누계액", "누계액 근거", "올해 상각액", "누계액 계정", "이후 상각 일정(연도: 상각액 → 기말 장부가액)"]
+            for c, h in enumerate(hd2, 1):
+                cell = k.cell(row=top, column=c, value=h)
+                cell.font = Font(name=FONT, bold=True, color="FFFFFF")
+                cell.fill = HEAD
+            for i, r in enumerate(dep, top + 1):
+                vals = [r["자산"], r["방법"], r["내용연수"], r["잔존가치"], r["취득원가"], r["올해 취득"], r["기초 감가상각누계액"], r["누계액 근거"],
+                        r["올해 상각액"], r["누계액 계정"], "; ".join(f"{p['연도']}: {p['상각액']:,} → {p['기말 장부가액']:,}" for p in r["이후 상각 일정"])]
+                for c, v in enumerate(vals, 1):
+                    cell = k.cell(row=i, column=c, value=v)
+                    cell.font = Font(name=FONT, size=10)
+                    cell.alignment = WRAP
 
     wb.save(out)
     print(f"[검증 통과] 보고서 저장: {out} (지적 {len(keep)}건, 제외 {len(drop)}건, 점검 못 함 {len(rev['점검하지 못한 기준'])}건)")
