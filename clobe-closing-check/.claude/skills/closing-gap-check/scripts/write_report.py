@@ -43,7 +43,8 @@ PRIORITY = {"누락 의심": 1, "오류 의심": 1, "중복 의심": 1, "세무 
 PRIORITY_LABEL = {1: "1 (먼저)", 2: "2", 3: "3", 4: "4"}
 CODE_ORDER = ["B-1", "B-2", "B-3", "B-4", "B-5", "B-6", "B-7", "B-8", "B-9", "B-10", "B-11", "B-12", "B-13", "B-14", "B-15", "B-16", "B-17", "B-18",
               "A-1", "A-2", "A-3", "A-4", "E-1", "E-2", "W-1", "W-2", "W-3", "V-1", "V-2",
-              "W-4", "T-1", "T-2", "X-1", "X-2", "X-3"]   # v3.9: 더미 시험 발견 기준 / v4.0: 통장·카드·세금계산서 / v4.1: 세무 리스크
+              "W-4", "T-1", "T-2", "X-1", "X-2", "X-3",
+              "M-1", "M-2", "R-1", "R-2", "R-3", "S-1", "S-2", "P-1", "P-2", "P-3", "P-4"]   # v4.3: 업종별   # v3.9: 더미 시험 발견 기준 / v4.0: 통장·카드·세금계산서 / v4.1: 세무 리스크
 thin = Side(style="thin", color="BFBFBF")
 BORDER = Border(left=thin, right=thin, top=thin, bottom=thin)
 HEAD = PatternFill("solid", fgColor="1F4E78")
@@ -100,7 +101,7 @@ def load_origin():
 
 
 ORIGIN_LABEL = {"과제": "과제 기본", "추가-결산정리": "팀 추가(결산정리)", "추가-기업요청": "팀 추가(클로브 요청)",
-                "추가-특강": "팀 추가(현장 실수)", "보류": "보류 기준(--extra)"}
+                "추가-특강": "팀 추가(현장 실수)", "추가-업종": "팀 추가(업종별)", "보류": "보류 기준(--extra)"}
 
 
 def base_code(code):
@@ -223,7 +224,8 @@ def main():
 
     keep = [f for f in rev["후보"] if f["검토"] == "유지"]
     # 우선순위 → 기준 순 → 원래 번호 순으로 정렬(같은 입력이면 항상 같은 순서)
-    keep.sort(key=lambda f: (PRIORITY.get(f["판정"], 9),
+    # v4.3: 같은 우선순위 안에서는 고른(추정한) 업종의 핵심 기준을 먼저
+    keep.sort(key=lambda f: (PRIORITY.get(f["판정"], 9), 0 if f.get("업종 핵심") else 1,
                              CODE_ORDER.index(f["기준"]) if f["기준"] in CODE_ORDER else 99, f["번호"]))
     drop = [f for f in rev["후보"] if f["검토"] == "제외"]
     wb = Workbook()
@@ -252,7 +254,7 @@ def main():
     origin = load_origin()
     oc = origin.get("기준", {})
     n_task = sum(1 for v in oc.values() if v.get("출처") == "과제")
-    n_add = sum(1 for v in oc.values() if v.get("출처") in ("추가-결산정리", "추가-기업요청", "추가-특강"))
+    n_add = sum(1 for v in oc.values() if v.get("출처") in ("추가-결산정리", "추가-기업요청", "추가-특강", "추가-업종"))
     n_new = len({base_code(f["기준"]) for f in keep} - set(oc))   # --extra로 나온 보류 기준
     held = {k: v for k, v in origin.get("보류 기준", {}).items() if not k.startswith("_")}
     oc = dict(oc, **{k: dict(v, 출처="보류") for k, v in held.items() if k in {base_code(f["기준"]) for f in keep}})
@@ -262,6 +264,9 @@ def main():
         ("전표 줄 수 / 계정 수", f"{rev['전표 줄 수']} / {rev['계정 수']}"),
         ("지적 사항 (판정별)", f"{len(keep)}건 " + (", ".join(f"{k} {v}건" for k, v in by.items()) if by else "")),
         ("지적 사항 (기준별)", code_text),
+        ("업종", (", ".join(rev["업종"]) if rev.get("업종") else "정하지 못함") + f" — {rev.get('업종 근거', '')}. "
+         "업종별 기준(M·R·S·P)은 업종과 상관없이 장부 신호가 있으면 점검하고, 이 업종의 기준은 같은 우선순위 안에서 먼저 보여 줌. "
+         "업종 결산 포인트는 '업종 체크리스트' 시트"),
         ("지적 사항 (처리 시점별)", when_text),
         ("보는 순서", "지적 사항 시트는 우선순위 1(누락·오류·중복 의심) → 2(세무 리스크" + (", 결산정리 필요" if pre else "")
          + (", 제출 예정" if any(f["판정"] == "제출 예정" for f in keep) else "")
@@ -338,6 +343,10 @@ def main():
 
     if not rows:
         w.cell(row=2, column=1, value="해당 없음 — 점검한 기준에서 지적할 항목이 없습니다. '점검하지 못한 기준' 시트도 함께 확인하세요.").font = Font(name=FONT, size=10)
+    ic = wb.create_sheet("업종 체크리스트")   # v4.3
+    table(ic, ["업종", "결산 포인트", "상태", "근거"],
+          or_none([[x["업종"], x["항목"], x["상태"], x["근거"]] for x in rev.get("업종 체크리스트", [])], 4,
+                  "해당 없음 — 업종을 정하지 못함(회사 정보에 '업종'을 넣으면 체크리스트가 나옴)"), [14, 46, 12, 60])
     sk = wb.create_sheet("점검하지 못한 기준")
     table(sk, ["기준", "이유"], or_none([[x["기준"], x["이유"]] for x in rev["점검하지 못한 기준"]], 2,
                                        "해당 없음 — 모든 기준을 점검함"), [24, 90])

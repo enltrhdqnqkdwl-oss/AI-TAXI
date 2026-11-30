@@ -870,6 +870,8 @@ def main():
     ap.add_argument("--company-info", default=None,
                     help='장부에 없는 회사 정보. JSON 파일(예: {"퇴직연금 유형": "DC형", "대표이사": "홍길동", "결산일": "2026-12-31"}) '
                          '또는 수임처 기본정보 엑셀(상호 열로 장부 파일명과 맞는 회사를 고름)')
+    ap.add_argument("--industry", default=None,
+                    help='업종(제조, 연구소, IT, 온라인·판매대행, 건설 — 쉼표로 여럿). 없으면 회사 정보 업태/종목, 그것도 없으면 장부로 추정(v4.3)')
     ap.add_argument("--stage", default=None, help='결산 단계. 예: "결산 전"(결산정리 전 장부면 결산 때 할 일을 \'결산정리 필요\'로 표시)')
     ap.add_argument("--evidence-dir", default=None,
                     help="회사 증빙 폴더(신고내역조회·급여대장). 주면 원천세 신고자료(W-1~W-3)도 점검")
@@ -885,6 +887,8 @@ def main():
     info = load_company_info(a.company_info, a.ledger) if a.company_info else None
     if a.stage:
         info = dict(info or {}, **{"결산 단계": a.stage})
+    if a.industry:
+        info = dict(info or {}, **{"업종": a.industry})
     res = run(a.ledger, cfg, info)
     if auto_fmt:
         res["데이터 참고사항"].insert(0, f"시트 구성(분개장·기초잔액·계정과목)을 보고 위하고 형식({auto_fmt.name})으로 읽음")
@@ -931,6 +935,15 @@ def main():
     res["데이터 참고사항"] += n
     res["점검하지 못한 기준"] += s
     res["정상으로 본 예외"] += ok
+    # v4.3: 업종별 점검(I-M·I-R·I-S·I-P) — 업종은 고른 것 > 회사 정보 업태/종목 > 장부 추정. 규칙은 업종과 상관없이 장부 신호로 켠다
+    from check_industry import run_industry
+    c, n, s, ok, meta = run_industry(LAST_JOURNAL, LAST_STATE, cfg, res.get("결산 단계") == "결산 전", a.ledger,
+                                     a.evidence_dir, info, res["후보"])
+    res["후보"] += c
+    res["데이터 참고사항"] += n
+    res["점검하지 못한 기준"] += s
+    res["정상으로 본 예외"] += ok
+    res.update(meta)
     # 보류(v3.9): 추가 결산 포인트(check_extra.py)는 --extra를 줄 때만 점검한다(B-16·V-2는 v4.2에서 기본으로 옮김).
     if a.extra:
         sys.path.insert(0, str(HERE / "scripts"))
