@@ -139,7 +139,7 @@ def infer_industry(j, st, A):
         hit("연구소", 3, "연구개발비·개발비 계정")
     if re.search(r"연구소|연구원|R&D|KOITA|국책과제|정부과제|출연금", memo, re.I):
         hit("연구소", 2, "적요(연구소·과제)")
-    plat = r"마켓|스토어|페이\(주\)|쿠팡|네이버|11번가|G마켓|지마켓|옥션|위메프|티몬|카카오|무신사|오늘의집|에이블리|지그재그|PG"
+    plat = r"오픈마켓|스마트스토어|페이\(주\)|쿠팡|네이버|11번가|G마켓|지마켓|옥션|위메프|티몬|카카오|무신사|오늘의집|에이블리|지그재그|PG"
     if rev["partner"].astype(str).str.contains(plat).any() or rev["memo"].astype(str).str.contains(plat + r"|카드|현금영수증").sum() >= 12:
         hit("온라인·판매대행", 3, "플랫폼·카드 매출")
     if any(re.search(r"수수료수익|판매수수료수입|중개수수료", a) for a in revacc):
@@ -348,7 +348,8 @@ def run_industry(j, st, cfg, pre, ledger, evidence_dir, info, cands):
             f"{r['account']} {won(r['credit'])}원, 적요 '{r['memo']}' — 기간 {months}개월 중 결산일 뒤 {min(after, months)}개월분 선수수익 추정 {won(est)}원(월할)", est)
 
     # ── 온라인·판매대행 ──
-    plat_re = K.get("platform_words_re", r"마켓|스토어|쿠팡|네이버|11번가|G마켓|지마켓|옥션|위메프|티몬|카카오|무신사|오늘의집|에이블리|지그재그|페이\(주\)")
+    # v4.11: 일반 단어 '마켓'·'스토어'는 도매 거래처 상호(○○마켓)에도 붙어 오탐(블라인드 B02) → 오픈마켓·스마트스토어로 좁힘
+    plat_re = K.get("platform_words_re", r"오픈마켓|스마트스토어|쿠팡|네이버|11번가|G마켓|지마켓|옥션|위메프|티몬|카카오|무신사|오늘의집|에이블리|지그재그|페이\(주\)")
     sales_acc = [a for a in accts if nature.get(a) == "수익" and "매출" in a and "원가" not in a]
     sal = jy[jy["account"].isin(sales_acc)]
     vat_by_v = jy[jy["account"].str.contains("부가세예수금")].groupby("voucher")["credit"].sum()
