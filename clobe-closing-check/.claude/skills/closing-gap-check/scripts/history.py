@@ -38,7 +38,7 @@ for _s in (sys.stdout, sys.stderr):
     if hasattr(_s, "reconfigure"):
         _s.reconfigure(encoding="utf-8", errors="replace")
 
-VERSION = "v4.8"
+VERSION = "v4.9"
 RECORD_FORMAT = "closing-history/1"
 BRANCH = "closing-history"
 REC_DIR = "기록"
@@ -154,7 +154,8 @@ def recurring_pairs(j, nature, year, share=0.8):
     for (acc, partner), mm in pair_months(j, nature, year).items():
         ms = sorted(m for m, v in mm.items() if v > 0)
         if len(ms) >= need:
-            rows.append({"계정": acc, "거래처": partner, "달": ms, "월 금액": round(statistics.median(mm[m] for m in ms))})
+            rows.append({"계정": acc, "거래처": partner, "달": ms, "월 금액": round(statistics.median(mm[m] for m in ms)),
+                         "월별": {str(m): round(mm[m]) for m in ms}})
     return sorted(rows, key=lambda r: (r["계정"], r["거래처"]))
 
 
@@ -224,13 +225,19 @@ def run_history(j, st, cfg, pre, ledger, findings, hdir=None, comp=None):
         if not missing:
             continue
         who = f"{partner} " if partner else ""
-        if sum(v for m, v in mm.items() if m in expect) >= med * (len(expect) - 0.5):   # 빠진 달 몫까지 다른 달에 들어 있음
+        monthly = {int(k): float(v) for k, v in (rp.get("월별") or {}).items()} or {m: med for m in rp["달"]}   # v4.8: 달마다 금액이 다른 거래(매출 등)
+        p_exp = sum(monthly.get(m, med) for m in expect)
+        p_miss = sum(monthly.get(m, med) for m in missing)
+        if sum(v for m, v in mm.items() if m in expect) >= p_exp - 0.5 * p_miss:   # 빠진 달 몫까지 다른 달에 들어 있음
             ok.append({"기준": "H-1", "내용": f"{who}{acc} {months_text(missing)} 없음",
-                       "정상으로 본 이유": f"다른 달에 합쳐 처리해 올해 합계가 지난 기 수준(월 {won(med)}원)"})
+                       "정상으로 본 이유": f"다른 달에 합쳐 처리해 올해 합계가 지난 기 같은 달들 합계({won(p_exp)}원) 수준"})
             continue
         others = {p: v for p, v in by_acc.get(acc, {}).items() if p != partner}
         tol = float(cfg.get("thresholds", {}).get("history_partner_swap_tol", 0.2))
-        swap = [p for p, v in others.items() if all((1 - tol) * med <= v.get(m, 0) <= (1 + tol) * med for m in missing)]
+        # 거래처 변경: 빠진 달 대부분에 다른 거래처 거래가 있고, 그 달들 합계가 지난 기 같은 달 합계의 ±tol 안
+        swap = [p for p, v in others.items()
+                if sum(1 for m in missing if v.get(m, 0) > 0) >= max(1, len(missing) - 1)
+                and (1 - tol) * p_miss <= sum(v.get(m, 0) for m in missing) <= (1 + tol) * p_miss]
         if swap:
             ok.append({"기준": "H-1", "내용": f"{who}{acc} {months_text(missing)} 없음",
                        "정상으로 본 이유": f"비슷한 금액이 다른 거래처({', '.join(swap[:2])})로 처리됨 — 거래처가 바뀐 것으로 봄"})
@@ -239,21 +246,23 @@ def run_history(j, st, cfg, pre, ledger, findings, hdir=None, comp=None):
             continue   # 결산월분은 B-2(미지급비용)가 이미 봄
         present = sorted(m for m, v in mm.items() if v > 0)
         base = f"지난 기({pdate[:4]}) {who}{acc} {len(rp['달'])}개월 매달 발생(월 {won(med)}원)"
+        amt = f"지난 기 같은 달 금액 {won(p_miss)}원"
         if not present:
-            add("H-1", "확인 필요", acc, f"{base} → 올해 한 번도 없음 (거래 종료·계정 변경인지 확인)", med * len(missing))
+            add("H-1", "확인 필요", acc, f"{base} → 올해 한 번도 없음 (거래 종료·계정 변경인지 확인, {amt})", p_miss)
         elif missing == list(range(missing[0], cm + 1)) and missing[0] > present[0]:
-            add("H-1", "확인 필요", acc, f"{base} → 올해 {missing[0]}월부터 없음 ({months_text(missing)}, 계약 종료인지 확인)", med * len(missing))
+            add("H-1", "확인 필요", acc, f"{base} → 올해 {missing[0]}월부터 없음 ({months_text(missing)}, 계약 종료인지 확인, {amt})", p_miss)
         else:
-            add("H-1", "누락 의심", acc, f"{base} → 올해 {months_text(missing)} 없음 (다른 달은 있음)", med * len(missing))
+            add("H-1", "누락 의심", acc, f"{base} → 올해 {months_text(missing)} 없음 (다른 달은 있음, {amt})", p_miss)
 
     # H-3 지난 점검 이월 확인
     if not has_bal:
         skipped.append({"기준": "H-3", "이유": "계정별 기초잔액이 없어 지난 점검 기말과 대조하지 못함"})
     elif int(pdate[:4]) != y - 1:
         skipped.append({"기준": "H-3", "이유": f"지난 기록({pdate})이 바로 앞 기가 아니라 기초잔액 대조를 하지 않음"})
-    elif prev.get("결산 단계") == "결산 전":
-        skipped.append({"기준": "H-3", "이유": f"지난 기록({pdate})이 결산 전 장부라 기말 잔액이 확정 전 — 기초잔액 대조를 하지 않음"})
     else:
+        # 지난 기록이 결산 전 장부면 '지난 기말 + 지난 점검 결산정리분개(계산분)'가 올해 기초여야 한다
+        pre_prev = prev.get("결산 단계") == "결산 전"
+        hint = " — 지난 기록은 결산 전 장부라 결산 때 실제로 넣은 금액과 다를 수 있음" if pre_prev else ""
         pnat = prev.get("계정 성격", {})
         expected, why = defaultdict(float), defaultdict(list)
         for f in prev.get("지적", []):
@@ -281,10 +290,10 @@ def run_history(j, st, cfg, pre, ledger, findings, hdir=None, comp=None):
                 ok.append({"기준": "H-3", "내용": f"{acc} 기초 {won(op)}원 ≠ 지난 기말 {won(pc)}원",
                            "정상으로 본 이유": f"지난 점검 수정분개({fixes}) {won(exp)}원이 올해 기초잔액에 반영됨"})
             elif abs(exp) >= 1 and abs(diff) < 1:
-                add("H-3", "누락 의심", acc, f"지난 점검({pdate}) 수정분개({fixes})로 {won(exp)}원 바뀌어야 하는데 올해 기초 {won(op)}원 = 지난 기말 그대로", abs(exp))
+                add("H-3", "누락 의심", acc, f"지난 점검({pdate}) {'결산정리분개' if pre_prev else '수정분개'}({fixes})로 {won(exp)}원 바뀌어야 하는데 올해 기초 {won(op)}원 = 지난 기말 그대로", abs(exp))
             else:
                 extra = f", 지난 점검 수정분개({fixes})로 설명되는 금액 {won(exp)}원" if abs(exp) >= 1 else ""
-                add("H-3", "확인 필요", acc, f"지난 점검({pdate}) 기말 {won(pc)}원 ≠ 올해 기초 {won(op)}원 (차이 {won(diff)}원{extra})", abs(diff - exp))
+                add("H-3", "확인 필요", acc, f"지난 점검({pdate}) 기말 {won(pc)}원 ≠ 올해 기초 {won(op)}원 (차이 {won(diff)}원{extra}){hint}", abs(diff - exp))
 
     # 지난 점검 표시(반복 오류)
     names = set(nature) | set(j["account"]) | set(prev.get("계정 성격", {}))
@@ -292,6 +301,8 @@ def run_history(j, st, cfg, pre, ledger, findings, hdir=None, comp=None):
     hit = set()
     for f in findings + cands:
         code = re.match(r"[A-Z]-\d+", f["기준"]).group(0) if re.match(r"[A-Z]-\d+", f["기준"]) else f["기준"]
+        if code.startswith("H"):
+            continue   # 누적 비교 지적은 해마다 새로 정해지는 것이라 반복 표시를 하지 않음
         fa = accounts_in(f["위치"], names)
         for i, p in enumerate(pk):
             if not str(p.get("기준", "")).startswith(code):
@@ -306,7 +317,7 @@ def run_history(j, st, cfg, pre, ledger, findings, hdir=None, comp=None):
                     f["지난 점검"] = f"{pdate} 점검에서도 같은 지적({p['기준']} {p.get('위치', '')}{conf}){again}"
                 hit.add(i)
                 break
-    gone = [p for i, p in enumerate(pk) if i not in hit and p.get("담당자 확인") != "오탐"]
+    gone = [p for i, p in enumerate(pk) if i not in hit and p.get("담당자 확인") != "오탐" and not str(p.get("기준", "")).startswith("H")]
     if gone:
         ok.append({"기준": "누적", "내용": f"지난 점검({pdate}) 지적 {len(gone)}건: " + ", ".join(f"{p['기준']} {p.get('위치', '')}" for p in gone[:8])
                    + (" 외" if len(gone) > 8 else ""), "정상으로 본 이유": "올해 장부에서는 다시 나오지 않음(고친 것으로 보임)"})
