@@ -153,6 +153,9 @@ def norm_nature(label, name, cfg):
     return label
 
 
+OPEN_BY_PARTNER = {}  # v4.11: (계정, 거래처) → 기초잔액(차변 - 대변)
+
+
 def load_opening_dc(xl, cfg, skipped, notes):
     """기초잔액(차변·대변, 거래처별 여러 줄)과 계정과목 시트(구분)로 계정별 잔액 표를 만든다(v3.5).
     기말 잔액 칸이 없으므로 closing은 비워 두고 run()에서 기초+전표로 계산한다."""
@@ -186,6 +189,13 @@ def load_opening_dc(xl, cfg, skipped, notes):
     for c in ("debit", "credit"):
         ob[c] = pd.to_numeric(ob[c], errors="coerce").fillna(0)
     net = (ob.groupby("account")["debit"].sum() - ob.groupby("account")["credit"].sum()).to_dict()
+    # v4.11: 거래처별 기초잔액(차변 - 대변). 거래처 칸이 있는 장부만 — B-4 정산 채권, A-3 거래처별 반대 잔액에 씀
+    OPEN_BY_PARTNER.clear()
+    pc = next((c for c in ob.columns if str(c).strip() in ("거래처", "거래처명")), None)
+    if pc is not None:
+        for (a_, p_), v_ in (ob.assign(_p=ob[pc].fillna("").astype(str).str.strip())
+                             .groupby(["account", "_p"]).apply(lambda g: g["debit"].sum() - g["credit"].sum())).items():
+            OPEN_BY_PARTNER[(a_, p_)] = float(v_)
     rows = []
     for acc in sorted(set(nat) | set(net)):
         n = nat.get(acc, "")
@@ -505,6 +515,11 @@ def run(ledger, cfg, company_info=None):
     pp = A["prepaid_expenses"]
     pp_vouchers = set(j[j["account"].isin(pp)]["voucher"]) - {""}
     pp_partners = set(j[j["account"].isin(pp) & (j["debit"] > 0)]["partner"]) - {""}
+    # v4.11: 결산 때 '(차) 선급비용 / (대) 보험료'처럼 비용을 선급비용으로 돌린 전표가 있으면 그 비용 계정은 처리된 것(블라인드 B01·B02 오탐)
+    pp_dv = set(j[j["account"].isin(pp) & (j["debit"] > 0)]["voucher"]) - {""}
+    pp_adj = {}
+    for _, r0 in j[j["voucher"].isin(pp_dv) & (j["credit"] > 0) & ~j["account"].isin(pp)].iterrows():
+        pp_adj.setdefault(r0["account"], []).append(r0)
     expense_accts = {a for a, n in nature.items() if n == "비용"} if has_bal else set(A["prepaid_targets"])
     seen = set()
     for acc in sorted(expense_accts | set(A["prepaid_targets"])):
@@ -527,6 +542,13 @@ def run(ledger, cfg, company_info=None):
             seen.add(idx)
             if (r["voucher"] and r["voucher"] in pp_vouchers) or (r["partner"] and r["partner"] in pp_partners):
                 continue  # 선급비용으로 나눠 처리한 흔적이 있음 → 정상
+            adj = [a for a in pp_adj.get(acc, []) if a["date"] >= r["date"]]
+            if adj:
+                a0 = adj[0]
+                exceptions.append({"기준": "B-3", "내용": f"전표 {r['voucher']} ({r['date']:%Y-%m-%d}, {acc}) {r['debit']:,.0f}원",
+                                   "정상으로 본 이유": f"전표 {a0['voucher']}({a0['date']:%Y-%m-%d})에서 {acc} {a0['credit']:,.0f}원을 선급비용으로 대체함 "
+                                                   f"('{a0['memo']}') — 대체 금액이 맞는지는 기간 계산으로 확인"})
+                continue
             why = []
             if big:
                 why.append(f"월평균 {avg:,.0f}원의 {r['debit'] / avg:.1f}배")
@@ -547,6 +569,22 @@ def run(ledger, cfg, company_info=None):
             # v3.9: 받아 둔 임대보증금 등이 매출채권보다 많으면 회수가 담보돼 설정액이 0원일 수 있어 '확인 필요'로 낮춤
             dep = sum(v for k, v in closing.items() if "보증금" in k and nature.get(k) == "부채" and v > 0)
             secured = dep >= bal(recv) > 0
+            # v4.11: 카드사·PG·배달앱 정산 채권은 며칠 뒤 들어오는 돈이라 대손 위험이 거의 없다(블라인드 B05 오탐).
+            # 거래처별 잔액(기초 거래처 정보가 없으면 당기 증감)으로 정산 채권을 빼고, 남는 일반 채권이 없으면 예외로 둔다.
+            sp = K.get("settlement_partner", [])
+            rj0 = j[j["account"].isin(recv)]
+            pnet = (rj0.groupby("partner")["debit"].sum() - rj0.groupby("partner")["credit"].sum())
+            for (a_, p_), v_ in OPEN_BY_PARTNER.items():
+                if a_ in recv and p_:
+                    pnet[p_] = pnet.get(p_, 0) + v_
+            settle = float(sum(v for p_, v in pnet.items() if v > 0 and any(w in p_ for w in sp)))
+            general = bal(recv) - settle
+            if sp and settle > 0 and general <= 0.05 * bal(recv):
+                exceptions.append({"기준": "B-4", "내용": f"매출채권 기말 {bal(recv):,.0f}원, 대손충당금 0원",
+                                   "정상으로 본 이유": f"매출채권 대부분({settle:,.0f}원)이 카드사·PG·플랫폼 정산 대기 금액이라 대손 위험이 낮음 — "
+                                                   "정산 지연·미입금 건이 있는지만 확인"})
+                recv = []
+        if recv and allow == 0 and dsum(A["bad_debt_expense"]) == 0:
             add("B-4", "확인 필요" if secured else "누락 의심", "대손충당금",
                 f"매출채권({', '.join(recv)}) 기말 {bal(recv):,.0f}원, 대손충당금 0원, 대손상각비 0원"
                 + (f" — 받은 보증금 {dep:,.0f}원이 매출채권보다 많아 회수가 담보됐을 수 있음(개별 회수 가능성 확인)" if secured else ""), bal(recv))
@@ -702,7 +740,8 @@ def run(ledger, cfg, company_info=None):
     #  ② 같은 계정·거래처·금액이 recurring_min_months개월 이상 반복되고 두 전표가 서로 다른 달이면 정기 거래
     # 같은 전표 쌍에서 여러 줄(비용 줄·부가세 줄 등)이 걸리면 하나로 묶는다.
     days = T["duplicate_days"]
-    month_tag = re.compile(r"(\d{1,2})\s*월\s*분")
+    # v4.11: '12월 임대료'·'1월 202호 임대료'처럼 '분' 없이 달만 적은 적요도 서로 다른 달이면 정기 거래로 봄(블라인드 B04 오탐)
+    month_tag = re.compile(r"(?<!\d)(\d{1,2})\s*월(?:\s*분)?(?!\s*\d{1,2}\s*일)")
     pairs, regular = {}, {}
     for (acc, p), g in j[j["debit"] > 0].groupby(["account", "partner"]):
         for amt, g2 in g.groupby("debit"):
@@ -747,6 +786,12 @@ def run(ledger, cfg, company_info=None):
             f"{r['account']} {r['debit']:,.0f}원 ({T['repair_amount'] // 10000:,}만원 이상: 자본적 지출 여부 확인)", r["debit"])
     for _, r in j[j["account"].isin(A["welfare_like"]) & (j["debit"] > 0)].iterrows():
         hit = [w for w in K["entertainment"] if w in r["memo"] or w in r["partner"]]
+        # v4.11: '직원 추석 선물'처럼 받는 사람이 직원이면 복리후생비가 맞다(블라인드 B01 오탐). 거래처 표시가 함께 있으면 그대로 올림
+        if hit and hit != ["거래처"] and not ("거래처" in r["memo"] or "고객" in r["memo"]) \
+                and any(w in r["memo"] for w in K.get("employee_words", [])):
+            exceptions.append({"기준": "A-2", "내용": f"전표 {r['voucher']} ({r['date']:%Y-%m-%d}) {r['account']} {r['debit']:,.0f}원 '{r['memo']}'",
+                               "정상으로 본 이유": "적요에 받는 사람이 직원으로 적혀 있어 복리후생비로 봄(기업업무추진비 아님)"})
+            continue
         if hit:
             add("A-2", "확인 필요", f"전표 {r['voucher']} ({r['date']:%Y-%m-%d}, {r['account']})",
                 f"{r['debit']:,.0f}원, 적요·거래처에 '{', '.join(hit)}' (기업업무추진비 여부 확인)", r["debit"])
@@ -928,6 +973,13 @@ def main():
     sys.path.insert(0, str(HERE / "scripts"))
     from check_tax import run_tax
     c, n, s, ok = run_tax(LAST_JOURNAL, LAST_STATE, cfg, res.get("결산 단계") == "결산 전", a.ledger, a.evidence_dir)
+    res["후보"] += c
+    res["데이터 참고사항"] += n
+    res["점검하지 못한 기준"] += s
+    res["정상으로 본 예외"] += ok
+    # v4.11: 조건 넓히기(B-1 자산별·B-2 결산월 급여·B-4 추가 설정·A-2 자산성 지출·A-3 거래처별)와 세무 규칙(V-3·T-3·T-4)
+    from check_more import run_more
+    c, n, s, ok = run_more(LAST_JOURNAL, LAST_STATE, cfg, res.get("결산 단계") == "결산 전", a.ledger, res["후보"], LAW, NAME, PRE_VERDICT)
     res["후보"] += c
     res["데이터 참고사항"] += n
     res["점검하지 못한 기준"] += s
