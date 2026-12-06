@@ -36,23 +36,32 @@ def months_text(ms):
     return ", ".join(f"{m}월" for m in ms)
 
 
-def main():
-    ap = argparse.ArgumentParser(description="결산 점검 전 자료 준비 점검")
-    ap.add_argument("ledger")
-    ap.add_argument("out")
-    ap.add_argument("--format", default=None)
-    ap.add_argument("--config", default=None)
-    ap.add_argument("--company-info", default=None)
-    ap.add_argument("--evidence-dir", default=None)
-    ap.add_argument("--stage", default=None)
-    a = ap.parse_args()
+NON_SALES = r"이자|잡이익|잡수입|배당|처분이익|환산이익|외환차익|보험차익|환입|채무면제|자산수증|평가이익"
 
-    fmt = a.format or CL.detect_format(a.ledger)
-    cfg = CL.merged_config(a.config or str(HERE.parent / "config.json"), fmt)
-    info = CL.load_company_info(a.company_info, a.ledger) if a.company_info else {}
-    if a.stage:
-        info = dict(info or {}, **{"결산 단계": a.stage})
-    res = CL.run(a.ledger, cfg, info or None)
+
+def size_of(j, nature, cdate, A):
+    """매출(영업외 수익을 뺀 수익 계정)과 법인세비용차감전이익. 계정 성격을 모르면 None"""
+    if not nature:
+        return None, None
+    jy = j[j["date"].dt.year == cdate.year]
+    mv = jy.groupby("account")[["debit", "credit"]].sum()
+    rev = {a: float(mv.loc[a, "credit"] - mv.loc[a, "debit"]) for a in mv.index if nature.get(a) == "수익"}
+    exp = {a: float(mv.loc[a, "debit"] - mv.loc[a, "credit"]) for a in mv.index if nature.get(a) == "비용" and a not in A["income_tax_expense"]}
+    sales = sum(v for a, v in rev.items() if not re.search(NON_SALES, a))
+    return round(sales), round(sum(rev.values()) - sum(exp.values()))
+
+
+def analyze(ledger, evidence_dir=None, fmt=None, config=None, company_info=None, stage=None):
+    """자료 준비 점검 한 회사분. 결과 dict(판정·항목·자료 요청 문구·매출·이익·지적 수)를 돌려준다."""
+    class a:   # main()과 같은 이름을 쓰려고
+        pass
+    a.ledger, a.evidence_dir = ledger, evidence_dir
+    fmt = fmt or CL.detect_format(ledger)
+    cfg = CL.merged_config(config or str(HERE.parent / "config.json"), fmt)
+    info = CL.load_company_info(company_info, ledger) if company_info else {}
+    if stage:
+        info = dict(info or {}, **{"결산 단계": stage})
+    res = CL.run(ledger, cfg, info or None)
     j, st = CL.LAST_JOURNAL, CL.LAST_STATE
     closing, nature, has_bal, cdate, pre = st["closing"], st["nature"], st["has_bal"], st["cdate"], st["pre"]
     A = cfg["accounts"]
@@ -127,18 +136,31 @@ def main():
             elif led > 0:
                 add("증빙", "계좌 빠짐 확인", "준비됨", f"통장 기말 잔액 합계 = 장부 예금 기말 ({won(led)})", "", "")
         # 장부 거래처에 나오는 은행 이름(예: 신한은행(연구비)) vs 통장 파일
+        def keys(name):   # 'NH농협은행' → NH농협·NH·농협 (파일 이름에 하나라도 있으면 같은 은행·카드로 봄)
+            base = re.sub(r"은행|카드|\s", "", name)
+            ks = {base, re.sub(r"[A-Za-z]", "", base)} | set(re.findall(r"[A-Za-z]+", base))
+            return {k for k in ks if len(k) >= 2}
+        def listed(field):   # 수임처 기본정보의 '주거래 계좌'·'법인카드'(예: 'IBK기업은행 024-… / 신한은행 110-…(연구비 전용)')
+            v = str((info or {}).get(field) or "")
+            return [re.split(r"\s", s.strip())[0] for s in v.split("/") if s.strip() and s.strip() != "nan"]
         banks = sorted({re.sub(r"\(.*\)", "", p).strip() for p in j.loc[j["account"].str.contains("예금"), "partner"].astype(str) if re.search(r"은행|IBK|KB|NH|농협|신협|새마을", p)})
-        for bk in banks:
-            key = bk.replace("은행", "")
-            if not any(key and key in n for n in bnames):
-                add("증빙", f"통장: {bk}", "없음", f"장부 예금 거래처에 '{bk}'가 있는데 그 은행 거래내역 파일이 없음", "X-1 그 계좌의 거래", f"{bk} 거래내역 (1월~{cm}월)")
+        src = {bk: "장부 예금 거래처" for bk in banks}
+        for bk in listed("주거래 계좌"):
+            if not any(keys(bk) & keys(x) for x in src):
+                src[bk] = "수임처 기본정보 주거래 계좌"
+        for bk, where in src.items():
+            if not any(k in n for k in keys(bk) for n in bnames):
+                add("증빙", f"통장: {bk}", "없음", f"{where}에 '{bk}'가 있는데 그 은행 거래내역 파일이 없음", "X-1 그 계좌의 거래", f"{bk} 거래내역 (1월~{cm}월)")
         c, cnames = read_card(ev)
         cover("법인카드 이용내역", None if c is None else c["date"], "X-2 카드–장부 대조", "법인카드 이용내역")
         cardcos = sorted({re.sub(r"\(.*\)|\s.*", "", p).strip() for p in j["partner"].astype(str) if "카드" in p and "가맹" not in p})
-        for co in cardcos:
-            key = co.replace("카드", "")
-            if key and not any(key in n for n in cnames):
-                add("증빙", f"카드: {co}", "없음", f"장부 거래처에 '{co}'가 있는데 그 카드 이용내역이 없음", "X-2 그 카드의 사용분", f"{co} 법인카드 이용내역 (1월~{cm}월)")
+        csrc = {co: "장부 거래처" for co in cardcos}
+        for co in listed("법인카드"):
+            if not any(keys(co) & keys(x) for x in csrc):
+                csrc[co] = "수임처 기본정보 법인카드"
+        for co, where in csrc.items():
+            if keys(co) and not any(k in n for k in keys(co) for n in cnames):
+                add("증빙", f"카드: {co}", "없음", f"{where}에 '{co}'가 있는데 그 카드 이용내역이 없음", "X-2 그 카드의 사용분", f"{co} 법인카드 이용내역 (1월~{cm}월)")
         for side in ("매출", "매입"):
             x = read_invoices(ev, side)
             cover(f"전자세금계산서 {side}", None if x is None else x["date"], f"X-3 {side} 세금계산서 대조", f"홈택스 전자세금계산서 {side} 목록")
@@ -193,12 +215,31 @@ def main():
         msg = (f"안녕하세요. {company} {y}년 결산을 준비하고 있습니다.\n정확한 결산을 위해 아래 자료를 보내 주시면 감사하겠습니다.\n\n"
                + "\n".join(f"{i}. {t}" for i, t in enumerate(dict.fromkeys(asks), 1))
                + "\n\n이미 보내 주신 자료가 있다면 알려 주세요. 감사합니다.")
-    out = {"회사": company, "결산일": f"{cdate:%Y-%m-%d}", "판정": verdict,
+    sales, profit = size_of(j, nature, cdate, A)
+    PRI = {"누락 의심": 1, "오류 의심": 1, "중복 의심": 1, "세무 리스크 경고": 2, "결산정리 필요": 2, "확인 필요": 3}
+    found = sorted(res["후보"], key=lambda f: PRI.get(f["판정"], 9))
+    out = {"회사": company, "결산일": f"{cdate:%Y-%m-%d}", "판정": verdict, "매출": sales, "법인세비용차감전이익": profit,
+           "지적 수": len(res["후보"]), "먼저 볼 지적": list(dict.fromkeys(f"{f['오류 유형']}({f['판정']})" for f in found))[:2],
            "준비됨": sum(x["상태"] == "준비됨" for x in items), "확인 필요": sum(x["상태"] == "확인 필요" for x in items), "없음": sum(x["상태"] == "없음" for x in items),
            "항목": items, "자료 요청 문구": msg}
+    return out
+
+
+def main():
+    ap = argparse.ArgumentParser(description="결산 점검 전 자료 준비 점검")
+    ap.add_argument("ledger")
+    ap.add_argument("out")
+    ap.add_argument("--format", default=None)
+    ap.add_argument("--config", default=None)
+    ap.add_argument("--company-info", default=None)
+    ap.add_argument("--evidence-dir", default=None)
+    ap.add_argument("--stage", default=None)
+    a = ap.parse_args()
+    out = analyze(a.ledger, a.evidence_dir, a.format, a.config, a.company_info, a.stage)
+    company, items, verdict, msg, cdate = out["회사"], out["항목"], out["판정"], out["자료 요청 문구"], out["결산일"]
     Path(a.out).write_text(json.dumps(out, ensure_ascii=False, indent=2), encoding="utf-8")
     mark = {"준비됨": "✅", "확인 필요": "⚠️", "없음": "❌"}
-    print(f"[자료 준비 점검] {company} 결산일 {cdate:%Y-%m-%d} — {verdict} (준비됨 {out['준비됨']} · 확인 필요 {out['확인 필요']} · 없음 {out['없음']})")
+    print(f"[자료 준비 점검] {company} 결산일 {cdate} — {verdict} (준비됨 {out['준비됨']} · 확인 필요 {out['확인 필요']} · 없음 {out['없음']})")
     for x in items:
         print(f"  {mark[x['상태']]} [{x['구분']}] {x['항목']}: {x['근거']}" + (f"  → 없으면: {x['없으면 못 보는 것']}" if x["상태"] != "준비됨" and x["없으면 못 보는 것"] else ""))
     if msg:
