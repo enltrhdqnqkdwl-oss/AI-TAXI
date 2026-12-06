@@ -108,22 +108,67 @@ def find_file(folder, prefix, ext=".xlsx"):
     p = unicodedata.normalize("NFC", prefix)
     hits = [f for f in Path(folder).iterdir() if f.is_file()
             and unicodedata.normalize("NFC", f.name).startswith(p) and f.suffix.lower() == ext]
+    if not hits:   # v4.8: '홈택스_신고내역조회_2025.xlsx'처럼 앞에 다른 말이 붙은 이름도 찾음
+        hits = [f for f in Path(folder).iterdir() if f.is_file()
+                and p in unicodedata.normalize("NFC", f.name) and f.suffix.lower() == ext]
     return sorted(hits, key=lambda f: unicodedata.normalize("NFC", f.name))[0] if hits else None
+
+
+def _flex_withheld(filing, sh, notes):
+    """v4.8: 원천세 시트의 열 이름이 다를 때(소득구분 '근로소득(간이세액)', 귀속연월만 있음 등) 표준 열로 읽는다."""
+    from evidence_cols import read_sheet, canon, income_code
+    wh = read_sheet(filing, sh, ["소득코드", "총지급액"])
+    if wh is None:
+        return None
+    canon(wh, ["소득코드", "지급연월", "총지급액", "인원", "귀속연월", "접수일시"])
+    wh["소득코드"] = wh["소득코드"].map(income_code)
+    if "지급연월" not in wh.columns and "귀속연월" in wh.columns:
+        wh["지급연월"] = wh["귀속연월"]
+        notes.append("원천세 신고내역에 지급연월 열이 없어 귀속연월을 지급연월로 봄(12월 귀속 1월 지급처럼 다르면 차이가 날 수 있음)")
+    if "지급연월" in wh.columns:
+        wh["지급연월"] = wh["지급연월"].astype(str).str[:7]
+    if "인원" not in wh.columns:
+        wh["인원"] = 0
+    return wh
+
+
+def _flex_filed(filing, notes):
+    """v4.8: '국세' 신고내역(신고서종류) 시트가 없으면 세목·접수일이 있는 시트를 합쳐 쓴다. 지급명세서 제출 기록은 없을 수 있다."""
+    from evidence_cols import read_sheet, canon
+    parts = []
+    for s in pd.ExcelFile(filing).sheet_names:
+        d = read_sheet(filing, s, ["세목", "접수일시"])
+        if d is not None:
+            canon(d, ["접수일시", "지급연월", "귀속연월"])
+            if "지급연월" not in d.columns and "귀속연월" in d.columns:
+                d["지급연월"] = d["귀속연월"]
+            parts.append(d)
+    if not parts:
+        return None
+    notes.append("신고내역조회에 '국세' 신고서종류 시트가 없어 세목별 시트(" + ", ".join(pd.ExcelFile(filing).sheet_names) + ")를 합쳐 읽음")
+    return pd.concat(parts, ignore_index=True)
 
 
 def load(evidence_dir):
     d = Path(evidence_dir)
     filing = find_file(d, "신고내역조회")
     payroll = find_file(d, "급여대장")
-    out = {"filing_file": filing, "payroll_file": payroll}
+    out = {"filing_file": filing, "payroll_file": payroll, "load_notes": []}
     if filing:
         out["filed"] = read_table(filing, find_sheet(filing, ["국세"]) or 0, "신고서종류")
-        sh = find_sheet(filing, ["원천징수"])
+        sh = find_sheet(filing, ["원천징수"]) or find_sheet(filing, ["원천세"])
         out["withheld"] = read_table(filing, sh, "소득코드") if sh else None
+        if out["withheld"] is None and sh:
+            out["withheld"] = _flex_withheld(filing, sh, out["load_notes"])
+        if out["filed"] is None:
+            out["filed"] = _flex_filed(filing, out["load_notes"])
         sh = find_sheet(filing, ["지방세"])
         out["local"] = read_table(filing, sh, "세목") if sh else None
     if payroll:
-        out["payroll"] = read_table(payroll, find_sheet(payroll, ["급여대장"]) or 0, "지급합계")
+        from evidence_cols import read_payroll   # v4.8: 지급합계 열 이름이 달라도 읽음
+        out["payroll"], memo = read_payroll(payroll)
+        if memo:
+            out["load_notes"].append(memo)
         sh = find_sheet(payroll, ["일용"])
         out["daily"] = read_table(payroll, sh, "지급액") if sh else None
         sh = find_sheet(payroll, ["직원명부"])
@@ -166,6 +211,7 @@ def run_filings(evidence_dir, year=None, as_of=None, cfg=None):
         skipped.append({"기준": "W-1, W-2, W-3", "이유": "증빙 폴더에 신고내역조회(국세 신고내역·원천징수이행상황 명세) 파일이 없어 원천세 신고를 점검하지 못함"})
         return cands, notes, skipped, ok
     wh, filed = data["withheld"], data["filed"]
+    notes.extend(data.get("load_notes", []))
     wh = wh[wh["소득코드"].notna() & (wh["소득코드"].astype(str).str.strip() != "A99")].copy()
     wh["소득코드"] = wh["소득코드"].astype(str).str.strip()
     wh["총지급액"] = wh["총지급액"].map(money)
@@ -249,6 +295,10 @@ def run_filings(evidence_dir, year=None, as_of=None, cfg=None):
             cands.append(_cand("W-1", "지급명세서 제출", "제출 예정", where,
                                f"{base}, 기준일({as_of:%Y-%m-%d}) 현재 기한 전이라 아직 제출 기록 없음",
                                amt, law, f"{due:%Y-%m-%d}까지 제출"))
+
+    if "신고서종류" not in filed.columns:   # v4.8: 지급명세서 제출 기록이 없는 신고내역 → W-1을 '누락'으로 단정하지 않음
+        cands[:] = [c for c in cands if c.get("기준") != "W-1"]
+        skipped.append({"기준": "W-1", "이유": "신고내역조회에 신고서종류(지급명세서 제출 기록) 열이 없어 지급명세서 제출 여부를 점검하지 못함 — 홈택스 '지급명세서 제출내역'을 함께 주세요"})
 
     # ── W-2 원천세 신고 금액 vs 급여대장 ──
     pay = data.get("payroll")

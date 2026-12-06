@@ -1,0 +1,6 @@
+/Users/su1n/Downloads/AI 실습/AI-TAXI/clobe-closing-check/시험결과/블라인드채점_20261206/../../../.venv/bin/python /Users/su1n/Downloads/AI 실습/AI-TAXI/clobe-closing-check/.claude/skills/closing-gap-check/scripts/check_ledger.py /Users/su1n/Downloads/AI 실습/AI-TAXI/clobe-closing-check/시험결과/블라인드_20261206/장부/B03/코드나래_분개장_2025_v1.0.xlsx /Users/su1n/Downloads/AI 실습/AI-TAXI/clobe-closing-check/시험결과/블라인드채점_20261206/결과/B03/점검후보.json --company-info /Users/su1n/Downloads/AI 실습/AI-TAXI/clobe-closing-check/시험결과/블라인드_20261206/장부/B03/코드나래_회사정보_v1.0.json
+
+[알림] 위하고 분개장 형식으로 보고 wehago.json을 사용합니다(--format으로 바꿀 수 있음)
+후보 7건 {'B-5': 1, 'B-10': 1, 'A-1': 1, 'A-3': 1, 'T-1': 1, 'R-1': 1, 'S-2': 1} / 예외 0건 / 점검 못 함 0건 / 참고 7건
+저장: /Users/su1n/Downloads/AI 실습/AI-TAXI/clobe-closing-check/시험결과/블라인드채점_20261206/결과/B03/점검후보.json
+

@@ -30,23 +30,16 @@ def _read_payroll(evidence_dir):
     f = find_file(evidence_dir, "급여대장")
     if f is None:
         return None
-    xl = pd.ExcelFile(f)
-    sh = next((s for s in xl.sheet_names if "급여대장" in s), xl.sheet_names[0])
-    raw = pd.read_excel(xl, sh, header=None, dtype=str)
-    h = next((i for i, r in raw.iterrows() if "지급합계" in [str(v).strip() for v in r.values]), None)
-    if h is None:
-        return None
-    p = pd.read_excel(xl, sh, header=h, dtype=str)
-    p.columns = [str(c).strip() for c in p.columns]
-    need = {"귀속연월", "지급일", "지급합계"}
-    if not need <= set(p.columns):
-        return None
-    p = p[p["귀속연월"].notna() & p["지급일"].notna()].copy()
+    from evidence_cols import read_payroll   # v4.8: 열 이름이 달라도 읽음(지급총액·귀속 '1월' 등)
+    p, memo = read_payroll(f)
+    if p is None:
+        return f.name   # 파일은 있으나 열을 못 읽음
+    p = p[p["귀속연월"].notna()].copy()
     p["귀속"] = p["귀속연월"].astype(str).str[:7]
-    p["지급"] = pd.to_datetime(p["지급일"], errors="coerce")
-    p = p[p["지급"].notna()]
+    p["지급"] = p["지급일"]
     p["금액"] = p["지급합계"].map(_money)
     p["부서"] = p["부서"].fillna("").astype(str) if "부서" in p.columns else ""
+    p.attrs["memo"] = memo
     return p
 
 
@@ -58,6 +51,11 @@ def run_payroll(j, evidence_dir, year, cdate, cfg, pre=False):
     if p is None:
         skipped.append({"기준": "E-1, E-2", "이유": "증빙 폴더에 급여대장(귀속연월·지급일·지급합계)이 없어 인건비를 대조하지 못함"})
         return cands, notes, skipped, ok
+    if isinstance(p, str):
+        skipped.append({"기준": "E-1, E-2", "이유": f"급여대장 파일({p})은 있으나 지급일·지급 금액 열을 찾지 못해 인건비를 대조하지 못함 — 열 이름 확인"})
+        return cands, notes, skipped, ok
+    if p.attrs.get("memo"):
+        notes.append(p.attrs["memo"])
     A, K, T = cfg["accounts"], cfg["keywords"], cfg["thresholds"]
     tol = T["payroll_tolerance"]
     sal_accts = set(A["salary"])

@@ -18,6 +18,8 @@ from pathlib import Path
 
 import pandas as pd
 
+import evidence_cols as EC
+
 NOCHK = "[원문 미확인]"
 NONE = "[규정 없음]"
 LAW = {
@@ -87,6 +89,21 @@ def table(f, must):
                 head.append(c if seen[c] == 1 else f"{c}_{seen[c]}")
             rows = [x + [None] * (len(head) - len(x)) for x in g[i + 1:] if any(v not in (None, "") for v in x)]
             return pd.DataFrame([x[:len(head)] for x in rows], columns=head)
+    return None
+
+
+def _flex_table(f, need):
+    """v4.8: table()이 글자 그대로 못 찾을 때, 같은 뜻의 열 이름 목록(evidence_cols.ALIASES)으로 머리 행을 찾는다."""
+    if f.suffix.lower() == ".csv":
+        return None
+    try:
+        xl = pd.ExcelFile(f)
+    except (OSError, ValueError):
+        return None
+    for sh in xl.sheet_names:
+        df = EC.read_sheet(xl, sh, need)
+        if df is not None:
+            return df
     return None
 
 
@@ -224,6 +241,14 @@ def x1(j, folder, cdate, add, notes, skipped, ok):
     accts = bank_accounts(j)
     led = j[j["account"].isin(accts) & (j["date"].dt.year == y)].copy()
     led["amt"] = led["debit"] - led["credit"]
+    # v4.8: 한 전표에서 예금을 여러 줄로 나눠 적은 것(4대보험을 국민연금·건강·고용 줄로 등)은 전표 합계 한 줄로 본다.
+    #       통장은 한 번에 나가므로 줄 단위로 맞추면 가짜 차이가 생긴다(블라인드 시험 오탐 33건).
+    n_lines = len(led)
+    led = (led.groupby(["voucher", "account"], as_index=False, sort=False)
+              .agg(date=("date", "first"), amt=("amt", "sum"),
+                   memo=("memo", lambda m: " / ".join(dict.fromkeys(str(x) for x in m if str(x).strip()))),
+                   partner=("partner", "first")))
+    merged = n_lines - len(led)
     led = led[led["amt"] != 0]
     if led.empty:
         skipped.append({"기준": "X-1", "이유": f"장부에 예금 계정({', '.join(accts) or '없음'}) 전표가 없어 통장과 대조하지 못함"})
@@ -261,7 +286,7 @@ def x1(j, folder, cdate, add, notes, skipped, ok):
                 break
     near = near_pairs(b_left, l_left)
     notes.append(f"통장 대조(X-1): {', '.join(names)} {len(bank)}건을 장부 예금 계정({', '.join(accts)}) {len(led)}줄과 맞춤 — "
-                 f"1:1 {len(pairs)}건, 같은 날 일괄 처리 {batch}건, 금액·날짜를 다르게 적은 짝 {len(near)}건, "
+                 f"{f'(한 전표 안 여러 줄 {merged}줄을 전표 합계로 합침) ' if merged else ''}1:1 {len(pairs)}건, 같은 날 일괄 처리 {batch}건, 금액·날짜를 다르게 적은 짝 {len(near)}건, "
                  f"통장에만 {len(b_left) - len(near)}건, 장부에만 {len(l_left) - len(near)}건")
     def kind(r):
         return f"{'입금' if r['amt'] > 0 else '출금'} {won(abs(r['amt']))}원"
@@ -324,35 +349,45 @@ def x1(j, folder, cdate, add, notes, skipped, ok):
 
 # ── X-2 카드 ─────────────────────────────────────────────
 def read_card(folder):
-    out, names = [], []
+    out, names, unread = [], [], []
     for f in files(folder, ("카드",)):
         n = nfc(f.name)
         if "매입내역" in n or "매출" in n:   # 홈택스 사업용카드 매입내역·카드 매출자료는 별도(공급가액 기준)
             continue
+        # v4.8: 승인번호가 없는 카드사 양식도 읽음(이용일·이용금액만 있으면 됨). 열 이름은 evidence_cols의 같은 뜻 목록으로 찾음
         df = table(f, ["승인번호", "이용"])
         if df is None:
+            df = _flex_table(f, ["이용일", "이용금액"])
+        if df is None:
+            unread.append(n)
             continue
-        c_dt, c_amt = col(df, "이용일"), col(df, "이용금액", exclude=("해외",))
+        c_dt = col(df, "이용일") or EC.find_col(df.columns, "이용일")
+        c_amt = col(df, "이용금액", exclude=("해외",)) or EC.find_col(df.columns, "이용금액")
         if not (c_dt and c_amt):
+            unread.append(n)
             continue
+        c_store, c_no, c_user = (EC.find_col(df.columns, k) for k in ("가맹점명", "승인번호", "이용자"))
         c = pd.DataFrame({
             "date": to_date(df[c_dt]).values,
             "amt": [money(v) for v in df[c_amt]],
-            "store": df[col(df, "가맹점명")].fillna("").astype(str).values if col(df, "가맹점명") else "",
-            "no": df[col(df, "승인번호")].fillna("").astype(str).values,
-            "user": df[col(df, "이용자")].fillna("").astype(str).values if col(df, "이용자") else "",
+            "store": df[c_store].fillna("").astype(str).values if c_store else "",
+            "no": df[c_no].fillna("").astype(str).values if c_no else "",
+            "user": df[c_user].fillna("").astype(str).values if c_user else "",
         })
         c = c[c["date"].notna() & (c["amt"] != 0)]
         c["file"] = n
         out.append(c)
         names.append(n)
+    read_card.unread = unread
     return (pd.concat(out, ignore_index=True) if out else None), names
 
 
 def x2(j, folder, cdate, add, notes, skipped, ok, cands):
     card, names = read_card(folder)
     if card is None:
-        skipped.append({"기준": "X-2", "이유": "증빙 폴더에 법인카드 이용내역(승인번호·이용금액 열)이 없어 카드와 장부를 대조하지 못함"})
+        un = getattr(read_card, "unread", [])
+        skipped.append({"기준": "X-2", "이유": (f"법인카드 이용내역({', '.join(un)})은 있으나 이용일·이용금액 열을 찾지 못해 대조하지 못함 — 열 이름 확인" if un else
+                                               "증빙 폴더에 법인카드 이용내역(이용일·이용금액 열)이 없어 카드와 장부를 대조하지 못함")})
         return
     y = cdate.year
     card = card[card["date"].dt.year == y].copy()
@@ -406,7 +441,7 @@ def x2(j, folder, cdate, add, notes, skipped, ok, cands):
         vs = re.findall(r"\d{4}-\d{5}", str(f.get("위치", "")))
         rows = j[j["voucher"].isin(vs)]
         cl = rows[rows["partner"].str.contains("카드") & rows["account"].str.contains("미지급") & (rows["credit"] > 0)]
-        if len(vs) < 2 or len(cl) < 2:
+        if len(vs) < 2 or len(cl) < 2 or not (card["no"] != "").any():   # v4.8: 승인번호 없는 양식이면 이 확인을 건너뜀
             continue
         hits = set()
         for _, r in cl.iterrows():
@@ -429,10 +464,23 @@ def read_vat_book(ledger):
         return None
     raw = pd.read_excel(xl, sh, header=None, dtype=object)
     h = next((i for i, r in raw.iterrows() if "유형코드" in [str(v).strip() for v in r.values]), None)
-    if h is None:
+    if h is not None:
+        m = pd.read_excel(xl, sh, header=h, dtype=object)
+        m.columns = [str(c).strip() for c in m.columns]
+    else:
+        # v4.8: 유형코드(숫자) 대신 유형(과세·카과·면세 글자)과 구분(매출·매입)만 있는 매입매출장도 읽음
+        m = EC.read_sheet(xl, sh, ["공급가액", "유형"])
+        if m is None:
+            return None
+        EC.canon(m, ["일자", "사업자번호", "유형"])
+        side_col = next((c for c in m.columns if EC.nfc(c) in ("구분", "매입매출구분", "매출/매입")), None)
+        if side_col is None or "유형" not in m.columns:
+            return None
+        m["유형코드"] = [EC.VAT_CODE.get(EC.nfc(a), {}).get(EC.nfc(b)) for a, b in zip(m[side_col], m["유형"])]
+    if "일자" not in m.columns:
+        EC.canon(m, ["일자"])
+    if "일자" not in m.columns:
         return None
-    m = pd.read_excel(xl, sh, header=h, dtype=object)
-    m.columns = [str(c).strip() for c in m.columns]
     m["date"] = to_date(m["일자"]).values
     m["code"] = pd.to_numeric(m["유형코드"], errors="coerce")
     for c in ("공급가액", "부가세", "합계"):
@@ -452,7 +500,7 @@ def read_invoices(folder, side):
         df = table(f, ["승인번호", "공급가액"])
         if df is None:
             continue
-        biz = col(df, "공급받는자사업자" if side == "매출" else "공급자사업자")
+        biz = col(df, "공급받는자사업자" if side == "매출" else "공급자사업자") or col(df, "사업자번호", "등록번호")   # v4.8
         name_cols = [c for c in df.columns if c.startswith("상호")]
         nm = name_cols[1 if side == "매출" and len(name_cols) > 1 else 0] if name_cols else None
         x = pd.DataFrame({
@@ -461,7 +509,7 @@ def read_invoices(folder, side):
             "tax": [money(v) for v in df[col(df, "세액")]] if col(df, "세액") else 0.0,
             "biz": df[biz].fillna("").astype(str).str.replace("-", "").values if biz else "",
             "name": df[nm].fillna("").astype(str).values if nm else "",
-            "kind": df[col(df, "분류")].fillna("").astype(str).values if col(df, "분류") else "",
+            "kind": df[col(df, "분류", "구분")].fillna("").astype(str).values if col(df, "분류", "구분") else "",
             "no": df["승인번호"].fillna("").astype(str).values,
         })
         x = x[x["date"].notna()]
@@ -478,14 +526,24 @@ def x3(j, folder, ledger, cdate, add, notes, skipped, ok):
         skipped.append({"기준": "X-3", "이유": "증빙 폴더에 전자세금계산서 목록(매출·매입)이 없어 세금계산서와 장부를 대조하지 못함"})
         return
     if book is None:
-        skipped.append({"기준": "X-3", "이유": "장부에 매입매출장(유형코드·사업자번호·공급가액) 시트가 없어 세금계산서와 대조하지 못함"})
+        skipped.append({"기준": "X-3", "이유": "장부에 매입매출장 시트가 없거나 유형(유형코드)·공급가액 열을 읽지 못해 세금계산서와 대조하지 못함"})
         return
     for side, inv, codes in (("매출", sales, (11, 12)), ("매입", buys, (51, 52, 54, 55))):
         if inv is None:
             skipped.append({"기준": "X-3", "이유": f"전자세금계산서 {side} 목록이 없어 {side} 쪽은 대조하지 못함"})
             continue
         inv = inv[inv["date"].dt.year == y].copy()
+        # v4.8: 홈택스 목록에 (면세) 계산서가 함께 있으면 장부의 면세 유형(13·53)도 맞춘다
+        if inv["kind"].astype(str).str.contains("계산서").any() and (~inv["kind"].astype(str).str.contains("세금")).any():
+            codes = tuple(codes) + ((13,) if side == "매출" else (53,))
         bk = book[(book["date"].dt.year == y) & book["code"].isin(codes) & book["e"]].copy()
+        # v4.8: 매입매출장에 사업자번호가 없으면 거래처 이름(㈜·공백·괄호 제거)으로 맞춘다
+        by_name = not (bk["biz"].astype(str).str.strip() != "").any() if len(bk) else False
+        if by_name:
+            nm = lambda x: re.sub(r"\(주\)|㈜|주식회사|\(.*?\)|\s", "", str(x))
+            inv["biz"] = inv["name"].map(nm)
+            bk["biz"] = bk[next((c for c in bk.columns if "거래처" in c), "biz")].map(nm) if any("거래처" in c for c in bk.columns) else ""
+            notes.append(f"세금계산서 대조(X-3, {side}): 매입매출장에 사업자번호가 없어 거래처 이름으로 맞춤")
         inv["key"] = inv["biz"] + "|" + inv["amt"].round().astype(int).astype(str)
         bk["key"] = bk["biz"] + "|" + bk["공급가액"].round().astype(int).astype(str)
         used, miss = set(), []
@@ -497,6 +555,29 @@ def x3(j, folder, ledger, cdate, add, notes, skipped, ok):
             else:
                 used.add(abs((m["date"] - r["date"]).dt.days).idxmin())
         extra = bk[~bk.index.isin(used)]
+        # v4.8: 홈택스엔 (면세) 계산서인데 장부는 같은 거래처를 과세로 나눠 적음(공급가액+부가세 ≈ 계산서 금액) → 매입세액 부당 공제 의심
+        if side == "매입":
+            hit_inv, hit_bk = [], set()
+            for r in miss:
+                if "계산서" not in str(r["kind"]) or "세금" in str(r["kind"]):
+                    continue
+                m = extra[(extra["biz"] == r["biz"]) & (extra["code"] == 51) & ~extra.index.isin(hit_bk)
+                          & (abs((extra["date"] - r["date"]).dt.days) <= 31)]
+                m = m[abs(m["공급가액"] * 1.1 - r["amt"]) <= max(1000, 0.1 * r["amt"])]
+                if not m.empty:
+                    k = abs((m["date"] - r["date"]).dt.days).idxmin()
+                    hit_bk.add(k)
+                    hit_inv.append((r, extra.loc[k]))
+            if hit_inv:
+                vat = sum(b.get("부가세", 0) or 0 for _, b in hit_inv)
+                names = sorted({r["name"] for r, _ in hit_inv})
+                add("X-3", "오류 의심", f"매입매출장 {', '.join(names)} ({len(hit_inv)}건)",
+                    f"홈택스에는 (면세) 전자계산서로 받은 {', '.join(names)} 매입 {len(hit_inv)}건(계산서 합계 {won(sum(r['amt'] for r, _ in hit_inv))}원)을 "
+                    f"장부 매입매출장은 과세로 나눠 부가세 {won(vat)}원을 매입세액으로 공제함 — 면세 매입은 공제 대상이 아님(부가세대급금 → 원가로 대체, 부가세 수정신고 검토)",
+                    vat)
+                ids = {id(r) for r, _ in hit_inv}
+                miss = [r for r in miss if id(r) not in ids]
+                extra = extra[~extra.index.isin(hit_bk)]
         # 같은 사업자번호·31일 이내인데 공급가액만 조금 다르거나(1% 이내) 숫자 자리가 바뀐 짝
         paired, keep = set(), []
         for r in miss:
@@ -514,6 +595,16 @@ def x3(j, folder, ledger, cdate, add, notes, skipped, ok):
         miss, extra = keep, extra[~extra.index.isin(paired)]
         notes.append(f"세금계산서 대조(X-3, {side}): 홈택스 {len(inv)}건을 장부 매입매출장 전자 발급분 {len(bk)}건과 맞춤 — "
                      f"맞음 {len(used)}건, 금액을 다르게 적은 짝 {len(paired)}건, 홈택스에만 {len(miss)}건, 장부에만 {len(extra)}건")
+        # v4.8: 같은 거래처가 3건 이상 빠졌으면 한 건으로 묶는다(정기 수수료 세금계산서 등)
+        groups = {}
+        for r in miss:
+            groups.setdefault(r["biz"] or r["name"], []).append(r)
+        for g in [g for g in groups.values() if len(g) >= 3]:
+            add("X-3", "누락 의심", f"{side} 세금계산서 {g[0]['name']} ({len(g)}건)",
+                f"홈택스 {side} {g[0]['kind'] or '세금계산서'} {g[0]['name']} {len(g)}건(공급가액 합계 {won(sum(r['amt'] for r in g))}원, "
+                f"{min(r['date'] for r in g):%Y-%m-%d}~{max(r['date'] for r in g):%Y-%m-%d})이 장부 매입매출장에 없음 — 정기 거래(수수료 등)를 통째로 빠뜨렸는지 확인",
+                sum(r["amt"] for r in g))
+        miss = [r for g in groups.values() if len(g) < 3 for r in g]
         for r in miss[:MAX_ROWS]:
             add("X-3", "누락 의심", f"{side} 세금계산서 {r['date']:%Y-%m-%d} ({r['name']})",
                 f"홈택스 {side} {r['kind'] or '세금계산서'} {r['date']:%Y-%m-%d} {r['name']} 공급가액 {won(r['amt'])}원(승인번호 {r['no']})이 "

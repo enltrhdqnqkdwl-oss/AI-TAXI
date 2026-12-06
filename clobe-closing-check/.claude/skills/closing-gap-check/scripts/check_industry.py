@@ -431,18 +431,20 @@ def _p1(jy, sal, vat_by_v, folder, add, notes, skipped, ok, y, T, need):
             continue
         for sh in xl.sheet_names:
             raw = pd.read_excel(xl, sh, header=None, dtype=object)
-            hi = next((i for i, r in raw.iterrows() if any("승인년월" in nfc(v) or "승인월" in nfc(v) for v in r.values if v is not None)), None)
+            # v4.8: 승인연월·거래연월(현금영수증)·매출액합계처럼 이름이 달라도 읽음(evidence_cols 같은 뜻 목록)
+            import evidence_cols as EC
+            hi = EC.header_row(raw, ["승인년월"])
             if hi is None:
                 continue
             df = raw.iloc[hi + 1:].copy()
             df.columns = [nfc(c) for c in raw.iloc[hi].values]
-            mcol = next(c for c in df.columns if "승인" in c)
-            vcol = next((c for c in df.columns if c in ("매출액계", "합계", "결제금액")), None) or next((c for c in df.columns if "합계" in c or "매출액" in c), None)
+            mcol = EC.find_col(df.columns, "승인년월")
+            vcol = next((c for c in df.columns if c in ("매출액계", "매출액합계", "합계", "결제금액")), None) or next((c for c in df.columns if "합계" in c or "매출액" in c), None)
             acol = next((c for c in df.columns if "대행사" in c), None)
             if not vcol:
                 continue
             for i, (mm, v) in enumerate(zip(df[mcol], df[vcol])):
-                s = str(mm)
+                s = EC.ym(mm) or str(mm)
                 if re.match(r"20\d\d-\d\d", s) and s.startswith(str(y)):
                     try:
                         amt = float(str(v).replace(",", ""))
@@ -491,6 +493,13 @@ def _p1(jy, sal, vat_by_v, folder, add, notes, skipped, ok, y, T, need):
                    "정상으로 본 이유": f"달마다 장부({scope}, 부가세 포함)가 같거나 큼"})
 
 
+PLATFORM_ALIASES = {   # v4.8: 정산내역 파일 이름(플랫폼) → 장부 적요·거래처에 쓰는 별칭·운영사
+    "배달의민족": ["배민", "우아한형제들"], "요기요": ["위대한상상"], "쿠팡이츠": ["쿠팡"], "쿠팡": ["쿠팡"],
+    "스마트스토어": ["스마트스토어", "네이버파이낸셜", "네이버"], "네이버": ["스마트스토어", "네이버파이낸셜"],
+    "11번가": ["십일번가", "11st"], "지마켓": ["G마켓", "지마켓", "이베이코리아"], "옥션": ["이베이코리아"],
+}
+
+
 def _p2(jy, sal, vat_by_v, fee, folder, add, notes, skipped, ok, T, cdate, pre):
     """P-2 오픈마켓·PG 정산내역(파일 이름에 '정산')의 매출·수수료 합계를 장부와 맞춘다."""
     from check_evidence import files, nfc
@@ -507,12 +516,16 @@ def _p2(jy, sal, vat_by_v, fee, folder, add, notes, skipped, ok, T, cdate, pre):
             continue
         sales_ev, fee_ev, fee_after = None, 0.0, 0.0
         for sh in xl.sheet_names:
-            df = pd.read_excel(xl, sh, dtype=object)
+            # v4.8: 표 위에 스토어명·조회기간 줄이 있어도 머리 행을 찾음. 결제금액·주문금액도 매출로, 정산예정일·입금일도 정산일로 봄
+            import evidence_cols as EC
+            df = EC.read_sheet(xl, sh, [("순매출",), ("수수료",)])
+            if df is None:
+                df = pd.read_excel(xl, sh, dtype=object)
             df.columns = [nfc(c) for c in df.columns]
-            sc = next((c for c in df.columns if c in ("순매출", "순판매액", "순매출액")), None)
+            sc = next((c for c in df.columns if c in ("순매출", "순판매액", "순매출액")), None) or EC.find_col(df.columns, "순매출")
             if sc and sales_ev is None:
                 sales_ev = pd.to_numeric(df[sc], errors="coerce").fillna(0).sum()
-            dcol = next((c for c in df.columns if "정산일" in c or "지급" in c and "일" in c), None)
+            dcol = next((c for c in df.columns if "정산일" in c or "지급" in c and "일" in c), None) or EC.find_col(df.columns, "정산일")
             dts = pd.to_datetime(df[dcol].astype(str).str[:10], errors="coerce") if dcol else None
             for c in df.columns:
                 if "수수료" in c:
@@ -520,10 +533,12 @@ def _p2(jy, sal, vat_by_v, fee, folder, add, notes, skipped, ok, T, cdate, pre):
                     fee_ev += v.sum()
                     if dts is not None:
                         fee_after += v[dts > cdate].sum()
-        rows = sal[sal["memo"].astype(str).str.contains(re.escape(plat)) | sal["partner"].astype(str).str.contains(re.escape(stem))]
+        # v4.8: 장부에는 플랫폼 별칭·운영사 이름으로 적는 일이 많다(배달의민족 → 배민·우아한형제들)
+        pat = "|".join(re.escape(x) for x in [plat, stem] + next((v for k, v in PLATFORM_ALIASES.items() if k in plat or plat in k), []))
+        rows = sal[sal["memo"].astype(str).str.contains(pat) | sal["partner"].astype(str).str.contains(pat)]
         led_sales = rows["credit"].sum() - rows["debit"].sum() + rows.drop_duplicates("voucher")["voucher"].map(vat_by_v).fillna(0).sum()
         fee_only = fee[fee["account"].str.contains("수수료")]
-        frows = fee_only[fee_only["partner"].astype(str).str.contains(re.escape(stem)) | fee_only["memo"].astype(str).str.contains(re.escape(stem))]
+        frows = fee_only[fee_only["partner"].astype(str).str.contains(pat) | fee_only["memo"].astype(str).str.contains(pat)]
         vat_in = jy[jy["voucher"].isin(set(frows["voucher"])) & jy["account"].str.contains("부가세대급금")]["debit"].sum()
         led_fee = frows["debit"].sum() + vat_in
         msgs = []

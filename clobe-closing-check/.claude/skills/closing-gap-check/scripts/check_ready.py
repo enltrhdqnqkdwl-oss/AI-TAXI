@@ -169,6 +169,9 @@ def analyze(ledger, evidence_dir=None, fmt=None, config=None, company_info=None,
         if (jy["account"].isin(A["salary"])).any():
             if p is None:
                 add("증빙", "급여대장", "없음", "장부에 급여가 있는데 급여대장이 없음", "E-1 인건비 누락 · E-2 제조원가 분류 · W-2 원천세 대조", f"급여대장 (1월~{cm}월)")
+            elif isinstance(p, str):   # v4.8: 파일은 있으나 열을 못 읽음
+                add("증빙", "급여대장", "확인 필요", f"{p}는 있으나 지급일·지급 금액 열을 찾지 못함", "E-1 인건비 누락 · E-2 제조원가 분류 · W-2 원천세 대조",
+                    "급여대장을 지급일·귀속연월·지급합계 열이 있는 형식으로")
             else:
                 gm = sorted({int(s[5:7]) for s in p["귀속"] if s[:4] == str(y)})
                 miss = [m for m in need_months if m not in gm]
