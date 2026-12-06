@@ -991,6 +991,13 @@ def main():
     res["데이터 참고사항"] += n
     res["점검하지 못한 기준"] += s
     res["정상으로 본 예외"] += ok
+    # v4.11: 규칙 조건 넓히기 — B-1 자산별 상각 누락, B-4 대손충당금 추가설정 누락, A-3 거래처별 비정상 잔액
+    from check_widen import run_widen
+    c, n, s, ok = run_widen(a.ledger, LAST_JOURNAL, LAST_STATE, cfg, res.get("결산 단계") == "결산 전", res["후보"])
+    res["후보"] += c
+    res["데이터 참고사항"] += n
+    res["점검하지 못한 기준"] += s
+    res["정상으로 본 예외"] += ok
     # v4.3: 업종별 점검(I-M·I-R·I-S·I-P) — 업종은 고른 것 > 회사 정보 업태/종목 > 장부 추정. 규칙은 업종과 상관없이 장부 신호로 켠다
     from check_industry import run_industry
     c, n, s, ok, meta = run_industry(LAST_JOURNAL, LAST_STATE, cfg, res.get("결산 단계") == "결산 전", a.ledger,

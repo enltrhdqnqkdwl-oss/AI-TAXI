@@ -2,14 +2,9 @@
 
 블라인드 시험(2026-12-06)에서 놓친 유형을 '그 시험지에 맞춘 조건'이 아니라 실무에서 흔한 일반 조건으로 넓혔다.
 
-조건 넓히기 (기존 기준 번호 그대로)
-- B-1 자산별 감가상각: 위하고 계정코드(자산 코드 다음 번호 = 그 자산의 감가상각누계액)로 자산마다 당기 상각이 있는지 본다.
-       다른 자산은 상각했는데 이 자산의 누계액만 움직이지 않으면 누락 의심(기존 B-1은 이름이 같은 누계액을 합쳐 봐서 못 잡음)
+조건 넓히기 (기존 기준 번호 그대로 — B-1 자산별·B-4 추가설정·A-3 거래처별은 팀원의 check_widen.py가 봄)
 - B-2 결산월 급여 없음: 급여 계정이 결산월 외 10개월 이상 있는데 결산월만 없음 — 미지급비용 잔액이 다른 이유로 있어도 본다
-- B-4 대손충당금 추가 설정: 충당금이 기초 그대로(당기 증감 없음)인데 매출채권이 바뀜 → 기초 설정률로 추가 설정액 추정(확인 필요)
 - A-2 자산성 지출: 소모품비·수선비 등에 100만원 이상 + 적요가 냉장고·컴퓨터 같은 자산 품목 → 확인 필요(시행령 제31조 제6항 안내)
-- A-3 거래처별 반대 잔액: 외상매출금·외상매입금 등을 거래처마다(기초잔액의 거래처 줄 + 당기 전표) 보고 반대 방향 잔액을 묶어 올림.
-       같은 금액이 다른 거래처에 남아 있으면 거래처 잘못 입력 가능성을 함께 적음
 
 세무 규칙 추가 (새 기준)
 - V-3 매입세액 불공제 대상을 공제: 기업업무추진비 전표의 부가세대급금, 비영업용 승용차 취득·임차의 부가세대급금, 면세 품목에 붙은 부가세
@@ -44,8 +39,6 @@ LAW = {
              f"법인세법 시행령 제31조 제4항(거래단위 100만원 이하 즉시상각)·제6항(공구·가구·전기기구·가정용 기구·비품·개인용 컴퓨터 등은 "
              f"사용한 연도에 손비로 계상하면 손금) {CHK}",
              "(차) 비품(또는 해당 유형자산) / (대) 해당 비용 후 감가상각 — 회사가 소액·제6항 품목을 즉시 비용으로 처리하는 정책이면 정상(세법상으로도 손금)"),
-    "A-3+": ("일반기업회계기준 제2장 문단 2.41~2.43(참고) [확인 2026-11-14 회계위키]", "관련 세법 조문 [규정 없음]",
-             "거래처를 잘못 입력한 전표는 거래처를 고치고, 미리 받은·준 돈이면 선수금·선급금으로 대체"),
     "L-1": ("임대료 수익은 임대 기간에 걸쳐 인식(기간 경과) [원문 미확인]",
             "법인세법 시행령 제71조 제1항(임대료의 귀속사업연도) [확인 2026-11-13 국가법령정보센터]",
             "(차) 미수수익(또는 외상매출금) / (대) 임대료수입 — 받지 못한 달의 세금계산서 발행·임차인 퇴거 여부 확인"),
@@ -124,36 +117,6 @@ def run_more(j, st, cfg, pre, ledger, prior, base_law, base_name, pre_verdict="�
                     if p and p != "nan":
                         open_partner[(a, p)] = open_partner.get((a, p), 0) + v
 
-    # ── B-1 자산별 감가상각 (계정코드가 있는 장부) ──
-    if "account_code" in j.columns and code_name:
-        jc = jy.assign(_c=jy["account_code"].map(_code))
-        tang = set(A["tangible_assets"])
-        excl = tuple(A.get("tangible_excluded", ["토지", "건설중인자산"]))
-        acc_kw = A["accumulated_depreciation_keyword"]
-        pairs = []
-        for c, n in sorted(code_name.items(), key=lambda x: int(x[0])):
-            if not (n in tang or any(n.endswith(t) for t in tang)) or n.startswith(excl):
-                continue
-            ac = str(int(c) + 1)
-            if acc_kw not in code_name.get(ac, ""):
-                continue
-            g, ga = jc[jc["_c"] == c], jc[jc["_c"] == ac]
-            close = open_code.get(c, 0) + g["debit"].sum() - g["credit"].sum()
-            pairs.append((c, n, ac, close, float(ga["credit"].sum()), open_code.get(c, 0), g[g["debit"] > 0]))
-        dep_done = [p for p in pairs if p[4] > 0]
-        whole_b1 = any(f["기준"] == "B-1" and A["depreciation_expense"][0] in f["위치"] for f in prior)
-        if dep_done and not whole_b1:
-            for c, n, ac, close, dep, op, acq in pairs:
-                if close <= 0.5 or dep > 0:
-                    continue
-                new_cm = abs(op) < 0.5 and not acq.empty and set(acq["date"].dt.month) == {cm}
-                if new_cm:
-                    continue   # 결산월에만 취득 — 사용 전일 수 있어 기존 B-1 예외와 같이 본다
-                done = ", ".join(f"{n2}({c2})" for c2, n2, *_ in dep_done)
-                ev = (f"{n}({c}) 기말 {won(close)}원인데 그 감가상각누계액({ac}) 당기 대변 0원 — 같은 해 {done}은 상각함"
-                      + (f", 당기 취득 {won(acq['debit'].sum())}원 포함" if not acq.empty else ""))
-                add("B-1", "누락 의심", f"감가상각누계액({ac}) — {n}", ev, close)
-
     # ── B-2 결산월 급여 없음 (미지급비용 잔액이 있어도) ──
     flagged = {f["위치"] for f in prior if f["기준"] == "B-2"}
     for acc in A["salary"]:
@@ -176,22 +139,6 @@ def run_more(j, st, cfg, pre, ledger, prior, base_law, base_name, pre_verdict="�
             add("B-2", "누락 의심", acc,
                 f"{acc}가 결산월 외 {early}개월 있는데 결산월({cm}월)만 없음 — 미지급비용 잔액이 있어도 그 결산월분 {acc} 비용이 장부에 없음 "
                 f"(월평균 {won(avg)}원)", avg)
-
-    # ── B-4 대손충당금 추가 설정 ──
-    if has_bal and not any(f["기준"] == "B-4" and f["위치"] == "대손충당금" for f in prior):
-        recv = [a for a in A["receivables"] if a in closing]
-        allows = [a for a in closing if A["allowance_keyword"] in a]
-        moved = jy[jy["account"].isin(allows)][["debit", "credit"]].to_numpy().sum()
-        a_open = sum(abs(opening.get(a, 0)) for a in allows)
-        r_open = sum(opening.get(a, 0) for a in recv)
-        r_close = sum(closing.get(a, 0) for a in recv)
-        if allows and moved == 0 and a_open > 0 and r_open > 0 and r_close > 0:
-            rate = a_open / r_open
-            need = rate * r_close - a_open
-            if need >= T.get("allowance_topup_min", 0):
-                add("B-4", "확인 필요", "대손충당금",
-                    f"대손충당금 기초 {won(a_open)}원이 당기 증감 없이 그대로(기초 매출채권 대비 {rate:.1%}) — 매출채권 기초 {won(r_open)}원 → 기말 {won(r_close)}원. "
-                    f"같은 설정률이면 추가 설정 추정 {won(need)}원(추정치 — 기말 채권의 연령·개별 회수 가능성으로 확정)", need)
 
     # ── L-1(장부만) 임차인별 임대료가 끊겼는데 보증금은 그대로 ──
     rent_acc = [a for a in set(jy["account"]) if "임대료" in a and nature.get(a, "수익") == "수익"]
@@ -237,37 +184,6 @@ def run_more(j, st, cfg, pre, ledger, prior, base_law, base_name, pre_verdict="�
                 f"{r['account']} {won(r['debit'])}원, 적요 '{r['memo']}' — {', '.join(hit)}는 1년 넘게 쓰는 자산일 수 있음. "
                 f"세법은 이런 품목(시행령 제31조 제6항)을 사용 연도 비용으로 처리해도 손금으로 인정하므로, 회사의 자산 계상 기준으로 판단",
                 r["debit"], law=LAW["A-2+"])
-
-    # ── A-3 거래처별 반대 잔액 ──
-    payables = [a for a in set(jy["account"]) | {a for a, _ in open_partner} if a in ("외상매입금", "미지급금", "지급어음")]
-    targets = [(a, "자산") for a in A["receivables"] + ["미수금"]] + [(a, "부채") for a in payables]
-    acc_flagged = {f["위치"] for f in prior if f["기준"] == "A-3"}
-    minv = T.get("partner_reverse_min", 0)
-    for acc, nat in targets:
-        if acc in acc_flagged:
-            continue
-        g = jy[(jy["account"] == acc) & (jy["partner"] != "")]
-        if g.empty:
-            continue
-        has_open = any(a == acc for a, _ in open_partner)
-        if not has_open and abs(opening.get(acc, 0)) > 0.5:
-            continue   # 기초잔액이 있는데 거래처별로 나뉘어 있지 않으면 거래처 잔액을 계산할 수 없음
-        net = (g.groupby("partner")["debit"].sum() - g.groupby("partner")["credit"].sum()).to_dict()
-        for (a, p), v in open_partner.items():
-            if a == acc:
-                net[p] = net.get(p, 0) + v
-        sign = 1 if nat == "자산" else -1
-        bad = sorted(((p, sign * v) for p, v in net.items() if sign * v < -minv), key=lambda x: x[1])
-        if not bad:
-            continue
-        parts = []
-        for p, v in bad[:5]:
-            twin = [q for q, w in net.items() if q != p and abs(sign * w - abs(v)) <= 1]
-            parts.append(f"{p} {won(v)}원" + (f"(같은 금액이 {twin[0]}에 남아 있음 — 거래처 잘못 입력 가능성)" if twin else ""))
-        add("A-3", "확인 필요", f"{acc} (거래처별)",
-            f"{nat} 계정인데 거래처 {len(bad)}곳의 잔액이 반대 방향: " + "; ".join(parts)
-            + (f" 외 {len(bad) - 5}곳" if len(bad) > 5 else "") + " — 미리 받은·준 돈(선수금·선급금)인지, 거래처를 잘못 입력했는지 확인",
-            sum(v for _, v in bad), law=LAW["A-3+"])
 
     # ── V-3 매입세액 불공제 대상 공제 ──
     ent = [a for a in set(jy["account"]) if any(w in a for w in K.get("entertainment_accounts", []))]
@@ -380,6 +296,17 @@ def run_more(j, st, cfg, pre, ledger, prior, base_law, base_name, pre_verdict="�
                 ok.append({"기준": "T-4", "내용": f"가지급금 평균 잔액 {won(avg)}원", "정상으로 본 이유":
                            f"관련 이자수익 {won(inc)}원이 당좌대출이자율 기준 인정이자 추정 {won(est)}원 이상"})
             else:
+                ev4 = (f"가지급금 기초 {won(bal0)}원 → 기말 {won(bal)}원, 일별 평균 잔액 {won(avg)}원 × 연 {rate:.1%}(당좌대출이자율) × {days}/365 = "
+                       f"인정이자 추정 {won(est)}원, 장부의 관련 이자수익 {won(inc)}원 — 차이 {won(est - inc)}원 익금산입 대상일 수 있음 "
+                       "(추정치 — 가중평균차입이자율이 원칙이라 차입금이 있으면 그 이율로 다시 계산, 특수관계인 여부 확인)")
+                b6 = next((f for f in prior if f["기준"] == "B-6" and any(a in f["위치"] for a in loans)), None)
+                if b6 is not None:
+                    # 같은 가지급금을 B-6(미정리)이 이미 지적함 → 따로 올리지 않고 그 지적에 세무 효과를 붙인다(같은 잔액 이중 지적 방지)
+                    b6["근거 데이터"] += " / [세무 T-4 가지급금 인정이자] " + ev4
+                    b6["세법 근거"] += " / " + LAW["T-4"][1]
+                    b6["바른 처리 예"] += " / " + LAW["T-4"][2]
+                    notes.append(f"T-4 인정이자 추정 {won(est - inc)}원을 같은 가지급금의 B-6 지적에 붙임")
+                    return cands, notes, skipped, ok
                 add("T-4", "세무 리스크 경고", f"{', '.join(loans)}" + (f" ({', '.join(who[:3])})" if who else ""),
                     f"가지급금 기초 {won(bal0)}원 → 기말 {won(bal)}원, 일별 평균 잔액 {won(avg)}원 × 연 {rate:.1%}(당좌대출이자율) × {days}/365 = "
                     f"인정이자 추정 {won(est)}원, 장부의 관련 이자수익 {won(inc)}원 — 차이 {won(est - inc)}원 익금산입 대상일 수 있음 "
