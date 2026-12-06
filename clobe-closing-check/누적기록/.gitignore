@@ -1,0 +1,5 @@
+# 누적 기록(결산 점검 결과 요약)은 main에 올리지 않고 저장소의 closing-history 브랜치에 따로 쌓는다.
+# 올리기: python .claude/skills/closing-gap-check/scripts/history.py save ... --push  (또는 push)
+# 받기:   python .claude/skills/closing-gap-check/scripts/history.py sync
+*
+!.gitignore
