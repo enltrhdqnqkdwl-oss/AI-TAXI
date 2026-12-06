@@ -569,9 +569,55 @@ def push(hdir, remote="origin", msg="누적 기록 저장"):
             raise RuntimeError(f"GitHub에 올리지 못했습니다: {r.stderr.decode('utf-8', 'replace').strip()}")
 
 
+def from_page(src, hdir):
+    """체험 페이지 저장소(db) 'records'를 ArtifactData list(out_dir)로 받은 JSON 파일들 → 누적기록/기록/ 새 파일(같은 회사·결산일·저장 시각이 이미 있으면 건너뜀)"""
+    d = Path(hdir) / REC_DIR
+    d.mkdir(parents=True, exist_ok=True)
+    have = {(r.get("회사 키"), r.get("결산일"), r.get("저장 시각")) for r in load_records(hdir)}
+    new = 0
+    for p in sorted(Path(src).rglob("*.json")):
+        try:
+            r = json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        r = r.get("data", r) if isinstance(r, dict) and "data" in r and "형식" not in r else r
+        if not isinstance(r, dict) or r.get("형식") != RECORD_FORMAT or (r.get("회사 키"), r.get("결산일"), r.get("저장 시각")) in have:
+            continue
+        stamp = re.sub(r"\D", "", str(r.get("저장 시각", "")))[:14] or datetime.now().strftime("%Y%m%d%H%M%S")
+        out = d / f"{r.get('회사 키') or 'unknown'}_{r.get('결산일')}_{stamp[:8]}-{stamp[8:]}.json"
+        if out.exists():
+            continue
+        r.setdefault("출처", "체험 페이지")
+        out.write_text(json.dumps(r, ensure_ascii=False, indent=1), encoding="utf-8")
+        new += 1
+    print(f"[페이지 → 기록] 새 기록 {new}개를 {d}에 넣었습니다. GitHub에 올리려면: history.py push")
+
+
+def to_page(hdir, out):
+    """누적기록/기록/*.json → ArtifactData batch로 페이지 'records'에 넣을 파일(문서 id = g + 파일 이름 해시)"""
+    import hashlib
+    o = Path(out)
+    o.mkdir(parents=True, exist_ok=True)
+    n = 0
+    for r in load_records(hdir):
+        if str(r.get("출처", "")).startswith(("체험 페이지", "예시")):
+            continue   # 페이지에서 온 기록은 이미 페이지에 있음
+        doc = {k: v for k, v in r.items() if not k.startswith("_")}
+        rid = "g" + hashlib.sha1(r["_file"].encode("utf-8")).hexdigest()[:20]
+        (o / f"{rid}.json").write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+        n += 1
+    print(f"[기록 → 페이지] {n}개를 {o}에 만들었습니다(파일 이름 = 페이지 records 문서 id). 회사 카드가 없으면 companies 문서도 함께 넣으세요.")
+
+
 def main():
     ap = argparse.ArgumentParser(description="누적형 진단: 지난 점검 기록 저장·비교·학습")
     sub = ap.add_subparsers(dest="cmd", required=True)
+    fp = sub.add_parser("from-page")
+    fp.add_argument("src")
+    fp.add_argument("--history-dir", default=str(DEFAULT_DIR))
+    tp = sub.add_parser("to-page")
+    tp.add_argument("out")
+    tp.add_argument("--history-dir", default=str(DEFAULT_DIR))
     for c in ("sync", "save", "learn", "push"):
         p = sub.add_parser(c)
         p.add_argument("--history-dir", default=str(DEFAULT_DIR))
@@ -590,6 +636,12 @@ def main():
         if c == "learn":
             p.add_argument("--out", default=None)
     a = ap.parse_args()
+    if a.cmd == "from-page":
+        from_page(a.src, a.history_dir)
+        return
+    if a.cmd == "to-page":
+        to_page(a.history_dir, a.out)
+        return
     if a.cmd == "sync":
         sync(a.history_dir, a.remote)
     elif a.cmd == "push":
