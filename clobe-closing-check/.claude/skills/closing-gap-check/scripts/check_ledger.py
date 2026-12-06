@@ -812,7 +812,9 @@ def run(ledger, cfg, company_info=None):
     global LAST_JOURNAL   # v3.7: --evidence-dir 인건비 대조(check_payroll.py)가 같은 전표를 다시 읽지 않도록
     LAST_JOURNAL = j
     global LAST_STATE     # v3.9: 추가 결산 포인트(check_extra.py)가 같은 잔액을 쓰도록
-    LAST_STATE = {"closing": closing, "opening": opening, "nature": nature, "has_bal": has_bal, "cdate": cdate, "pre": pre}
+    LAST_STATE = {"closing": closing, "opening": opening, "nature": nature, "has_bal": has_bal, "cdate": cdate, "pre": pre,
+                  "comp": {k: v for k, v in comp.items() if isinstance(v, (list, dict, tuple)) or pd.notna(v)}
+                  if isinstance(comp, dict) else {}}   # v4.8: 누적 진단이 회사를 찾음 / v4.10: 회사정보에 목록 값(사업장 등)이 있어도 멈추지 않음
     return {
         "장부": str(ledger), "결산일": f"{cdate:%Y-%m-%d}", "결산 단계": "결산 전" if pre else (stage_raw or "결산 후(기본)"),
         "전표 줄 수": int(len(j)), "계정 수": int(len(all_acc)),
@@ -877,6 +879,8 @@ def main():
                     help="회사 증빙 폴더(신고내역조회·급여대장). 주면 원천세 신고자료(W-1~W-3)도 점검")
     ap.add_argument("--as-of", default=None, help="자료 기준일 YYYY-MM-DD(없으면 회사 정보 '자료 기준일' → 마지막 신고 접수일)")
     ap.add_argument("--extra", action="store_true", help="보류 중인 추가 결산 포인트(check_extra.py: B-11~B-15, A-4, V-1)도 함께 점검(기본 꺼짐)")
+    ap.add_argument("--history-dir", default=None, help="누적 기록 폴더(기본: clobe-closing-check/누적기록). 같은 회사의 지난 점검과 비교(v4.8)")
+    ap.add_argument("--no-history", action="store_true", help="누적 진단(지난 점검 비교)을 끔")
     a = ap.parse_args()
     auto_fmt = None
     if not a.format:
@@ -962,6 +966,16 @@ def main():
         res["데이터 참고사항"] += n
         res["점검하지 못한 기준"] += s
         res["정상으로 본 예외"] += ok
+    # v4.8: 누적형 진단 — 같은 회사의 지난 점검 기록과 비교(H-1 매달 있던 거래 빠짐, H-3 이월 확인, 반복 지적 표시)
+    if not a.no_history:
+        from history import run_history
+        c, n, s, ok, meta = run_history(LAST_JOURNAL, LAST_STATE, cfg, res.get("결산 단계") == "결산 전", a.ledger,
+                                        res["후보"], a.history_dir, (LAST_STATE or {}).get("comp") or info)
+        res["후보"] += c
+        res["데이터 참고사항"] += n
+        res["점검하지 못한 기준"] += s
+        res["정상으로 본 예외"] += ok
+        res.update(meta)
     for i, f in enumerate(res["후보"], 1):
         f["번호"] = f"F-{i:02d}"
     Path(a.out).write_text(json.dumps(res, ensure_ascii=False, indent=2, default=str), encoding="utf-8")

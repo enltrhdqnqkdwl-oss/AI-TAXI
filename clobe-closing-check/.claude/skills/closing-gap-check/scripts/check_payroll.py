@@ -30,7 +30,7 @@ def _read_payroll(evidence_dir):
     f = find_file(evidence_dir, "급여대장")
     if f is None:
         return None
-    from evidence_cols import read_payroll   # v4.8: 열 이름이 달라도 읽음(지급총액·귀속 '1월' 등)
+    from evidence_cols import read_payroll   # v4.10: 열 이름이 달라도 읽음(지급총액·귀속 '1월' 등)
     p, memo = read_payroll(f)
     if p is None:
         return f.name   # 파일은 있으나 열을 못 읽음

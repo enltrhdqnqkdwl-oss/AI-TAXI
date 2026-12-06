@@ -431,7 +431,7 @@ def _p1(jy, sal, vat_by_v, folder, add, notes, skipped, ok, y, T, need):
             continue
         for sh in xl.sheet_names:
             raw = pd.read_excel(xl, sh, header=None, dtype=object)
-            # v4.8: 승인연월·거래연월(현금영수증)·매출액합계처럼 이름이 달라도 읽음(evidence_cols 같은 뜻 목록)
+            # v4.10: 승인연월·거래연월(현금영수증)·매출액합계처럼 이름이 달라도 읽음(evidence_cols 같은 뜻 목록)
             import evidence_cols as EC
             hi = EC.header_row(raw, ["승인년월"])
             if hi is None:
@@ -493,7 +493,7 @@ def _p1(jy, sal, vat_by_v, folder, add, notes, skipped, ok, y, T, need):
                    "정상으로 본 이유": f"달마다 장부({scope}, 부가세 포함)가 같거나 큼"})
 
 
-PLATFORM_ALIASES = {   # v4.8: 정산내역 파일 이름(플랫폼) → 장부 적요·거래처에 쓰는 별칭·운영사
+PLATFORM_ALIASES = {   # v4.10: 정산내역 파일 이름(플랫폼) → 장부 적요·거래처에 쓰는 별칭·운영사
     "배달의민족": ["배민", "우아한형제들"], "요기요": ["위대한상상"], "쿠팡이츠": ["쿠팡"], "쿠팡": ["쿠팡"],
     "스마트스토어": ["스마트스토어", "네이버파이낸셜", "네이버"], "네이버": ["스마트스토어", "네이버파이낸셜"],
     "11번가": ["십일번가", "11st"], "지마켓": ["G마켓", "지마켓", "이베이코리아"], "옥션": ["이베이코리아"],
@@ -516,7 +516,7 @@ def _p2(jy, sal, vat_by_v, fee, folder, add, notes, skipped, ok, T, cdate, pre):
             continue
         sales_ev, fee_ev, fee_after = None, 0.0, 0.0
         for sh in xl.sheet_names:
-            # v4.8: 표 위에 스토어명·조회기간 줄이 있어도 머리 행을 찾음. 결제금액·주문금액도 매출로, 정산예정일·입금일도 정산일로 봄
+            # v4.10: 표 위에 스토어명·조회기간 줄이 있어도 머리 행을 찾음. 결제금액·주문금액도 매출로, 정산예정일·입금일도 정산일로 봄
             import evidence_cols as EC
             df = EC.read_sheet(xl, sh, [("순매출",), ("수수료",)])
             if df is None:
@@ -533,7 +533,7 @@ def _p2(jy, sal, vat_by_v, fee, folder, add, notes, skipped, ok, T, cdate, pre):
                     fee_ev += v.sum()
                     if dts is not None:
                         fee_after += v[dts > cdate].sum()
-        # v4.8: 장부에는 플랫폼 별칭·운영사 이름으로 적는 일이 많다(배달의민족 → 배민·우아한형제들)
+        # v4.10: 장부에는 플랫폼 별칭·운영사 이름으로 적는 일이 많다(배달의민족 → 배민·우아한형제들)
         pat = "|".join(re.escape(x) for x in [plat, stem] + next((v for k, v in PLATFORM_ALIASES.items() if k in plat or plat in k), []))
         rows = sal[sal["memo"].astype(str).str.contains(pat) | sal["partner"].astype(str).str.contains(pat)]
         led_sales = rows["credit"].sum() - rows["debit"].sum() + rows.drop_duplicates("voucher")["voucher"].map(vat_by_v).fillna(0).sum()

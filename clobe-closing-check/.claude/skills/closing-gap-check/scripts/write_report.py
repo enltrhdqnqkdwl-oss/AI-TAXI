@@ -44,7 +44,7 @@ PRIORITY_LABEL = {1: "1 (먼저)", 2: "2", 3: "3", 4: "4"}
 CODE_ORDER = ["B-1", "B-2", "B-3", "B-4", "B-5", "B-6", "B-7", "B-8", "B-9", "B-10", "B-11", "B-12", "B-13", "B-14", "B-15", "B-16", "B-17", "B-18",
               "A-1", "A-2", "A-3", "A-4", "E-1", "E-2", "W-1", "W-2", "W-3", "V-1", "V-2",
               "W-4", "T-1", "T-2", "X-1", "X-2", "X-3",
-              "M-1", "M-2", "R-1", "R-2", "R-3", "S-1", "S-2", "P-1", "P-2", "P-3", "P-4", "C-1", "C-2", "L-1", "L-2", "X-4"]   # v4.3: 업종별 / v4.4: 건설·임대·거래처 오기   # v3.9: 더미 시험 발견 기준 / v4.0: 통장·카드·세금계산서 / v4.1: 세무 리스크
+              "M-1", "M-2", "R-1", "R-2", "R-3", "S-1", "S-2", "P-1", "P-2", "P-3", "P-4", "C-1", "C-2", "L-1", "L-2", "X-4", "H-1", "H-3"]   # v4.8: 누적 진단 / v4.3: 업종별 / v4.4: 건설·임대·거래처 오기   # v3.9: 더미 시험 발견 기준 / v4.0: 통장·카드·세금계산서 / v4.1: 세무 리스크
 thin = Side(style="thin", color="BFBFBF")
 BORDER = Border(left=thin, right=thin, top=thin, bottom=thin)
 HEAD = PatternFill("solid", fgColor="1F4E78")
@@ -101,7 +101,7 @@ def load_origin():
 
 
 ORIGIN_LABEL = {"과제": "과제 기본", "추가-결산정리": "팀 추가(결산정리)", "추가-기업요청": "팀 추가(클로브 요청)",
-                "추가-특강": "팀 추가(현장 실수)", "추가-업종": "팀 추가(업종별)", "추가-실데이터": "팀 추가(실제 장부)", "보류": "보류 기준(--extra)"}
+                "추가-특강": "팀 추가(현장 실수)", "추가-업종": "팀 추가(업종별)", "추가-실데이터": "팀 추가(실제 장부)", "추가-누적": "팀 추가(누적 진단)","보류": "보류 기준(--extra)"}
 
 
 def base_code(code):
@@ -257,7 +257,7 @@ def main():
     origin = load_origin()
     oc = origin.get("기준", {})
     n_task = sum(1 for v in oc.values() if v.get("출처") == "과제")
-    n_add = sum(1 for v in oc.values() if v.get("출처") in ("추가-결산정리", "추가-기업요청", "추가-특강", "추가-업종", "추가-실데이터"))
+    n_add = sum(1 for v in oc.values() if v.get("출처") in ("추가-결산정리", "추가-기업요청", "추가-특강", "추가-업종", "추가-실데이터", "추가-누적"))
     n_new = len({base_code(f["기준"]) for f in keep} - set(oc))   # --extra로 나온 보류 기준
     held = {k: v for k, v in origin.get("보류 기준", {}).items() if not k.startswith("_")}
     oc = dict(oc, **{k: dict(v, 출처="보류") for k, v in held.items() if k in {base_code(f["기준"]) for f in keep}})
@@ -270,6 +270,9 @@ def main():
         ("업종", (", ".join(rev["업종"]) if rev.get("업종") else ("기타" if "기타 업종" in rev else "정하지 못함")) + f" — {rev.get('업종 근거', '')}. "
          "업종별 기준(M·R·S·P·C·L)은 업종과 상관없이 장부 신호가 있으면 점검하고, 이 업종의 기준은 같은 우선순위 안에서 먼저 보여 줌. "
          "업종 결산 포인트는 '업종 체크리스트' 시트"),
+        ("누적 진단", (f"지난 점검({rev['지난 점검']['결산일']})과 비교함 — 매달 있던 거래 빠짐(H-1)·기초잔액 이월(H-3)을 보고, "
+                    f"지난 점검에서도 나온 지적 {sum(1 for f in keep if f.get('지난 점검'))}건은 지적 사항 시트 '지난 점검' 열에 표시")
+         if rev.get("지난 점검") else "이 회사의 지난 점검 기록이 없어 지난 기와 비교하지 않음(이번 결과를 저장하면 다음 점검부터 비교)"),   # v4.8
         ("지적 사항 (처리 시점별)", when_text),
         ("보는 순서", "지적 사항 시트는 우선순위 1(누락·오류·중복 의심) → 2(세무 리스크" + (", 결산정리 필요" if pre else "")
          + (", 제출 예정" if any(f["판정"] == "제출 예정" for f in keep) else "")
@@ -306,7 +309,7 @@ def main():
     #       '처리 시점'으로 지금 바로잡을 것과 결산 때·신고 뒤에 할 것을 나눈다.
     # v3.9: '판단 포인트'(어떤 신호로 구멍이라고 봤는지)·'기준 출처'(과제 기본/팀 추가) 열.
     hd = ["우선순위", "번호", "기준", "오류 유형", "판정", "처리 시점", "판단 포인트", "기준 출처", "위치", "근거 데이터", "근거 금액",
-          "검토 의견", "수정분개 제안", "참고 자료", "회계 근거", "세법 근거", "담당자 확인", "담당자 메모"]
+          "검토 의견", "수정분개 제안", "참고 자료", "회계 근거", "세법 근거", "담당자 확인", "담당자 메모", "지난 점검"]   # v4.8: 반복 지적
 
     def point(f):
         return oc.get(base_code(f["기준"]), {}).get("판단 포인트", "")
@@ -332,8 +335,8 @@ def main():
     rows = [[PRIORITY_LABEL.get(PRIORITY.get(f["판정"], 9), "-"), f["번호"], f["기준"], f["오류 유형"], f["판정"],
              timing(f, pre), point(f), src(f), f["위치"],
              f["근거 데이터"], f.get("금액"), f.get("검토 의견", ""), fix_text(f), ref_text(f),
-             f["회계 근거"], f["세법 근거"], "", ""] for f in keep]
-    table(w, hd, rows, [9, 7, 7, 18, 13, 16, 34, 14, 26, 44, 14, 40, 36, 34, 30, 34, 11, 24])
+             f["회계 근거"], f["세법 근거"], "", "", f.get("지난 점검", "")] for f in keep]
+    table(w, hd, rows, [9, 7, 7, 18, 13, 16, 34, 14, 26, 44, 14, 40, 36, 34, 30, 34, 11, 24, 30])
     yellow = PatternFill("solid", fgColor="FFF2CC")
     for r in range(2, len(rows) + 2):
         c = w.cell(row=r, column=5)
@@ -347,7 +350,7 @@ def main():
         dv = DataValidation(type="list", formula1='"맞음,오탐,보류"', allow_blank=True)
         w.add_data_validation(dv)
         dv.add(f"Q2:Q{len(rows) + 1}")
-        w.auto_filter.ref = f"A1:R{len(rows) + 1}"
+        w.auto_filter.ref = f"A1:S{len(rows) + 1}"
 
     def or_none(rows_, width, text):
         """v3.4: 비어 있는 시트에도 '해당 없음' 한 줄을 넣어, 빈 시트가 '확인 안 함'인지 '해당 없음'인지 구분되게 한다."""

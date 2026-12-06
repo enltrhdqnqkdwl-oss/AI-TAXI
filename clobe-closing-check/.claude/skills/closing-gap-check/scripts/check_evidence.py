@@ -93,7 +93,7 @@ def table(f, must):
 
 
 def _flex_table(f, need):
-    """v4.8: table()이 글자 그대로 못 찾을 때, 같은 뜻의 열 이름 목록(evidence_cols.ALIASES)으로 머리 행을 찾는다."""
+    """v4.10: table()이 글자 그대로 못 찾을 때, 같은 뜻의 열 이름 목록(evidence_cols.ALIASES)으로 머리 행을 찾는다."""
     if f.suffix.lower() == ".csv":
         return None
     try:
@@ -241,7 +241,7 @@ def x1(j, folder, cdate, add, notes, skipped, ok):
     accts = bank_accounts(j)
     led = j[j["account"].isin(accts) & (j["date"].dt.year == y)].copy()
     led["amt"] = led["debit"] - led["credit"]
-    # v4.8: 한 전표에서 예금을 여러 줄로 나눠 적은 것(4대보험을 국민연금·건강·고용 줄로 등)은 전표 합계 한 줄로 본다.
+    # v4.10: 한 전표에서 예금을 여러 줄로 나눠 적은 것(4대보험을 국민연금·건강·고용 줄로 등)은 전표 합계 한 줄로 본다.
     #       통장은 한 번에 나가므로 줄 단위로 맞추면 가짜 차이가 생긴다(블라인드 시험 오탐 33건).
     n_lines = len(led)
     led = (led.groupby(["voucher", "account"], as_index=False, sort=False)
@@ -354,7 +354,7 @@ def read_card(folder):
         n = nfc(f.name)
         if "매입내역" in n or "매출" in n:   # 홈택스 사업용카드 매입내역·카드 매출자료는 별도(공급가액 기준)
             continue
-        # v4.8: 승인번호가 없는 카드사 양식도 읽음(이용일·이용금액만 있으면 됨). 열 이름은 evidence_cols의 같은 뜻 목록으로 찾음
+        # v4.10: 승인번호가 없는 카드사 양식도 읽음(이용일·이용금액만 있으면 됨). 열 이름은 evidence_cols의 같은 뜻 목록으로 찾음
         df = table(f, ["승인번호", "이용"])
         if df is None:
             df = _flex_table(f, ["이용일", "이용금액"])
@@ -441,7 +441,7 @@ def x2(j, folder, cdate, add, notes, skipped, ok, cands):
         vs = re.findall(r"\d{4}-\d{5}", str(f.get("위치", "")))
         rows = j[j["voucher"].isin(vs)]
         cl = rows[rows["partner"].str.contains("카드") & rows["account"].str.contains("미지급") & (rows["credit"] > 0)]
-        if len(vs) < 2 or len(cl) < 2 or not (card["no"] != "").any():   # v4.8: 승인번호 없는 양식이면 이 확인을 건너뜀
+        if len(vs) < 2 or len(cl) < 2 or not (card["no"] != "").any():   # v4.10: 승인번호 없는 양식이면 이 확인을 건너뜀
             continue
         hits = set()
         for _, r in cl.iterrows():
@@ -468,7 +468,7 @@ def read_vat_book(ledger):
         m = pd.read_excel(xl, sh, header=h, dtype=object)
         m.columns = [str(c).strip() for c in m.columns]
     else:
-        # v4.8: 유형코드(숫자) 대신 유형(과세·카과·면세 글자)과 구분(매출·매입)만 있는 매입매출장도 읽음
+        # v4.10: 유형코드(숫자) 대신 유형(과세·카과·면세 글자)과 구분(매출·매입)만 있는 매입매출장도 읽음
         m = EC.read_sheet(xl, sh, ["공급가액", "유형"])
         if m is None:
             return None
@@ -500,7 +500,7 @@ def read_invoices(folder, side):
         df = table(f, ["승인번호", "공급가액"])
         if df is None:
             continue
-        biz = col(df, "공급받는자사업자" if side == "매출" else "공급자사업자") or col(df, "사업자번호", "등록번호")   # v4.8
+        biz = col(df, "공급받는자사업자" if side == "매출" else "공급자사업자") or col(df, "사업자번호", "등록번호")   # v4.10
         name_cols = [c for c in df.columns if c.startswith("상호")]
         nm = name_cols[1 if side == "매출" and len(name_cols) > 1 else 0] if name_cols else None
         x = pd.DataFrame({
@@ -533,11 +533,11 @@ def x3(j, folder, ledger, cdate, add, notes, skipped, ok):
             skipped.append({"기준": "X-3", "이유": f"전자세금계산서 {side} 목록이 없어 {side} 쪽은 대조하지 못함"})
             continue
         inv = inv[inv["date"].dt.year == y].copy()
-        # v4.8: 홈택스 목록에 (면세) 계산서가 함께 있으면 장부의 면세 유형(13·53)도 맞춘다
+        # v4.10: 홈택스 목록에 (면세) 계산서가 함께 있으면 장부의 면세 유형(13·53)도 맞춘다
         if inv["kind"].astype(str).str.contains("계산서").any() and (~inv["kind"].astype(str).str.contains("세금")).any():
             codes = tuple(codes) + ((13,) if side == "매출" else (53,))
         bk = book[(book["date"].dt.year == y) & book["code"].isin(codes) & book["e"]].copy()
-        # v4.8: 매입매출장에 사업자번호가 없으면 거래처 이름(㈜·공백·괄호 제거)으로 맞춘다
+        # v4.10: 매입매출장에 사업자번호가 없으면 거래처 이름(㈜·공백·괄호 제거)으로 맞춘다
         by_name = not (bk["biz"].astype(str).str.strip() != "").any() if len(bk) else False
         if by_name:
             nm = lambda x: re.sub(r"\(주\)|㈜|주식회사|\(.*?\)|\s", "", str(x))
@@ -555,7 +555,7 @@ def x3(j, folder, ledger, cdate, add, notes, skipped, ok):
             else:
                 used.add(abs((m["date"] - r["date"]).dt.days).idxmin())
         extra = bk[~bk.index.isin(used)]
-        # v4.8: 홈택스엔 (면세) 계산서인데 장부는 같은 거래처를 과세로 나눠 적음(공급가액+부가세 ≈ 계산서 금액) → 매입세액 부당 공제 의심
+        # v4.10: 홈택스엔 (면세) 계산서인데 장부는 같은 거래처를 과세로 나눠 적음(공급가액+부가세 ≈ 계산서 금액) → 매입세액 부당 공제 의심
         if side == "매입":
             hit_inv, hit_bk = [], set()
             for r in miss:
@@ -595,7 +595,7 @@ def x3(j, folder, ledger, cdate, add, notes, skipped, ok):
         miss, extra = keep, extra[~extra.index.isin(paired)]
         notes.append(f"세금계산서 대조(X-3, {side}): 홈택스 {len(inv)}건을 장부 매입매출장 전자 발급분 {len(bk)}건과 맞춤 — "
                      f"맞음 {len(used)}건, 금액을 다르게 적은 짝 {len(paired)}건, 홈택스에만 {len(miss)}건, 장부에만 {len(extra)}건")
-        # v4.8: 같은 거래처가 3건 이상 빠졌으면 한 건으로 묶는다(정기 수수료 세금계산서 등)
+        # v4.10: 같은 거래처가 3건 이상 빠졌으면 한 건으로 묶는다(정기 수수료 세금계산서 등)
         groups = {}
         for r in miss:
             groups.setdefault(r["biz"] or r["name"], []).append(r)
