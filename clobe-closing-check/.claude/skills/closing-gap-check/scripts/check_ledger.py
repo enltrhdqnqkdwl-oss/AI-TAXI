@@ -97,7 +97,10 @@ def covers_month(memo, m):
     for a, b in MONTH_RANGE.findall(memo):
         if int(a) <= m <= int(b):
             return True
-    return any(int(x) == m for x in MONTH_ONE.findall(MONTH_RANGE.sub("", memo)))
+    if any(int(x) == m for x in MONTH_ONE.findall(MONTH_RANGE.sub("", memo))):
+        return True
+    # v4.13: '12월 대출이자'·'12월 운전자금대출 이자'처럼 '분' 없이 그 달 이자라고 적은 것도 그 달분으로 봄(블라인드 2 오탐)
+    return any(int(x) == m for x in re.findall(r"(?<!\d)(\d{1,2})\s*월(?!\s*\d{1,2}\s*일)[^,(]{0,12}이자", memo))
 
 
 NAME = {

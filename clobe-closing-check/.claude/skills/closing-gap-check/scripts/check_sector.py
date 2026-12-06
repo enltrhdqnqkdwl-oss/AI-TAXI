@@ -282,19 +282,29 @@ def run_sector(j, st, cfg, pre, ledger, evidence_dir, info, res):
             add("L-2", "세무 리스크 경고", deposits[0], f"임대보증금 기말 {won(abs(closing.get(deposits[0], 0)))}원인데 간주임대료 처리 흔적이 없음 — 부가세 신고 확인", None)
 
     # ── A-1 보정: 두 전표의 상대 거래처가 다르면 중복 아님 ──
-    pv = defaultdict(set)
-    for v, p in zip(j["voucher"], j["partner"]):
-        if str(p).strip():
+    # v4.13: 예금·현금 줄의 거래처(은행 이름)와 금융기관 이름은 빼고 본다 — 통장 줄의 '기업은행'이 겹쳐 서로 다른 발주처 입금을
+    # 중복으로 보던 오탐(블라인드 2). 적요의 매장·호실·현장 표시(강남점/판교점, 201호/202호)가 서로 다르면 두 거래로 봄
+    fin = tuple(K.get("financial_partner", [])) + ("은행", "카드")
+    cash_acc = re.compile(r"보통예금|당좌예금|정기예금|외화예금|현금|예금")
+    pv, mv = defaultdict(set), defaultdict(set)
+    for v, a_, p, mm in zip(j["voucher"], j["account"], j["partner"], j["memo"]):
+        if str(p).strip() and not cash_acc.search(str(a_)) and not any(w in str(p) for w in fin):
             pv[v].add(key(p))
+        mv[v] |= set(re.findall(r"[가-힣A-Za-z0-9]+(?:지점|호점|매장|현장|공장|점|호실)(?![가-힣])|\d+\s*(?:호|층)(?![가-힣])", str(mm)))
     keep = []
     for c in cands:
         if c["기준"] == "A-1":
             m = re.match(r"전표 (\S+), (\S+)$", c["위치"])
             if m:
                 a1, a2 = pv.get(m.group(1), set()), pv.get(m.group(2), set())
+                t1, t2 = mv.get(m.group(1), set()), mv.get(m.group(2), set())
                 if a1 and a2 and not (a1 & a2):
                     ok.append({"기준": "A-1", "내용": f"{c['위치']} — {c['근거 데이터']}",
                                "정상으로 본 이유": f"같은 날 같은 금액이지만 상대 거래처가 다름({', '.join(sorted(a1))} / {', '.join(sorted(a2))}) — 두 거래"})
+                    continue
+                if t1 and t2 and t1 != t2 and (t1 - t2) and (t2 - t1):
+                    ok.append({"기준": "A-1", "내용": f"{c['위치']} — {c['근거 데이터']}",
+                               "정상으로 본 이유": f"같은 날 같은 금액이지만 적요의 매장·호실·현장 표시가 다름({', '.join(sorted(t1))} / {', '.join(sorted(t2))}) — 두 거래"})
                     continue
         keep.append(c)
     removed = len(cands) - len(keep)

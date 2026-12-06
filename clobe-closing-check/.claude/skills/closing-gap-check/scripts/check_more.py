@@ -233,7 +233,8 @@ def run_more(j, st, cfg, pre, ledger, prior, base_law, base_name, pre_verdict="�
     if ex and not flagged_ex:
         exr = jy[jy["voucher"].isin(vat_by_v.index) & (jy["debit"] > 0) & ~jy["account"].isin(vat_in)
                  & jy["memo"].str.contains("|".join(map(re.escape, ex)))]
-        exr = exr[~exr["memo"].str.contains("가공|조리|포장재|용기|기계|장비")]
+        # 음식점·카페에서 먹은 식대는 과세 용역(쌀국수의 '쌀' 등 오인 방지, 블라인드 2 오탐)
+        exr = exr[~exr["memo"].str.contains("가공|조리|포장재|용기|기계|장비|식대|식사|회식|국수|식당|음식|도시락|카페|커피|간식|배달")]
         if not exr.empty:
             vs = list(dict.fromkeys(exr["voucher"]))
             tot = float(sum(vat_by_v[v] for v in vs))

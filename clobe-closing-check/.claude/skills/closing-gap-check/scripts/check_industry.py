@@ -301,6 +301,9 @@ def run_industry(j, st, cfg, pre, ledger, evidence_dir, info, cands):
             person = bool(re.fullmatch(r"[가-힣]{2,4}", p)) and not re.search(r"상사|산업|물산|기업|상회|센터|사무소|협회|은행|카드", p)
         if not person:
             continue
+        # v4.13: 카드사·PG·배달앱 정산 차감 수수료(가맹점수수료)는 사람에게 준 돈이 아님(블라인드 2 오탐)
+        if any(w in p for w in K.get("settlement_partner", [])) or g["memo"].str.contains("가맹점수수료|카드수수료|결제수수료|PG수수료|정산수수료").all():
+            continue
         g = g[~g["voucher"].isin(vat_v)]   # 세금계산서(부가세)가 있으면 사업자
         if g.empty:
             continue

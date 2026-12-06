@@ -1,0 +1,6 @@
+/Users/su1n/Downloads/AI 실습/AI-TAXI/clobe-closing-check/시험결과/../../.venv/bin/python /Users/su1n/Downloads/AI 실습/AI-TAXI/clobe-closing-check/.claude/skills/closing-gap-check/scripts/check_ledger.py /Users/su1n/Downloads/AI 실습/AI-TAXI/clobe-closing-check/시험결과/블라인드3_20261207/장부/D01/한결푸드_분개장_2025_v1.0.xlsx /Users/su1n/Downloads/AI 실습/AI-TAXI/clobe-closing-check/시험결과/블라인드3채점_20261207/결과_v4.13/D01/점검후보.json --company-info /Users/su1n/Downloads/AI 실습/AI-TAXI/clobe-closing-check/시험결과/블라인드3_20261207/장부/D01/한결푸드_회사정보_v1.0.json --evidence-dir /Users/su1n/Downloads/AI 실습/AI-TAXI/clobe-closing-check/시험결과/블라인드3_20261207/장부/D01/증빙
+
+[알림] 위하고 분개장 형식으로 보고 wehago.json을 사용합니다(--format으로 바꿀 수 있음)
+후보 10건 {'B-2': 1, 'A-1': 1, 'A-2': 1, 'X-2': 4, 'X-3': 1, 'V-3': 1, 'V-2': 1} / 예외 1건 / 점검 못 함 4건 / 참고 18건
+저장: /Users/su1n/Downloads/AI 실습/AI-TAXI/clobe-closing-check/시험결과/블라인드3채점_20261207/결과_v4.13/D01/점검후보.json
+
