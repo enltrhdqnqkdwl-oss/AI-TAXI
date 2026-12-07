@@ -1019,15 +1019,21 @@ def main():
     res["점검하지 못한 기준"] += s
     res["정상으로 본 예외"] += ok
     res.update(meta)
-    # 보류(v3.9): 추가 결산 포인트(check_extra.py)는 --extra를 줄 때만 점검한다(B-16·V-2는 v4.2에서 기본으로 옮김).
-    if a.extra:
-        sys.path.insert(0, str(HERE / "scripts"))
-        from check_extra import run_extra
-        c, n, s, ok = run_extra(LAST_JOURNAL, LAST_STATE, cfg, res.get("결산 단계") == "결산 전", a.ledger, a.evidence_dir)
-        res["후보"] += c
-        res["데이터 참고사항"] += n
-        res["점검하지 못한 기준"] += s
-        res["정상으로 본 예외"] += ok
+    # 추가 결산 포인트(check_extra.py): 나머지 기준은 --extra를 줄 때만 점검한다(B-16·V-2는 v4.2에서 기본으로 옮김).
+    # v4.14: B-12(유동성 대체·약정 경과이자)·A-4(계정–적요 불일치)는 세 블라인드 시험에서 반복해 놓쳐 기본으로 켬
+    sys.path.insert(0, str(HERE / "scripts"))
+    from check_extra import run_extra
+    default_extra = {"B-12", "A-4"}
+    c, n, s, ok = run_extra(LAST_JOURNAL, LAST_STATE, cfg, res.get("결산 단계") == "결산 전", a.ledger, a.evidence_dir,
+                            only=None if a.extra else default_extra)
+    if not a.extra:   # 보류 기준 전체용 참고·예외는 --extra일 때만
+        n = []
+        s = [x for x in s if any(code in str(x.get("기준", "")) for code in default_extra)]
+        ok = [x for x in ok if any(code in str(x.get("기준", "")) for code in default_extra)]
+    res["후보"] += c
+    res["데이터 참고사항"] += n
+    res["점검하지 못한 기준"] += s
+    res["정상으로 본 예외"] += ok
     # v4.8: 누적형 진단 — 같은 회사의 지난 점검 기록과 비교(H-1 매달 있던 거래 빠짐, H-3 이월 확인, 반복 지적 표시)
     if not a.no_history:
         from history import run_history

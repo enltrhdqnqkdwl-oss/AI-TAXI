@@ -71,7 +71,7 @@ def won(x):
     return f"{x:,.0f}"
 
 
-def run_extra(j, st, cfg, pre, ledger, evidence_dir=None):
+def run_extra(j, st, cfg, pre, ledger, evidence_dir=None, only=None):
     """j: 전표(date, voucher, account, debit, credit, partner, memo). st: check_ledger.run()의 잔액 상태.
     반환: (후보, 데이터 참고사항, 점검하지 못한 기준, 정상으로 본 예외)"""
     cands, notes, skipped, ok = [], [], [], []
@@ -83,6 +83,8 @@ def run_extra(j, st, cfg, pre, ledger, evidence_dir=None):
     accts = set(j["account"]) | set(nature)
 
     def add(code, verdict, where, evidence, amount=None):
+        if only is not None and code not in only:
+            return   # v4.14: 기본 점검에서는 B-12·A-4만 켬(나머지는 --extra)
         if code in ("B-16", "V-2"):
             return   # v4.2: check_close.py가 기본으로 점검(중복 방지)
         kind = NAME[code]
@@ -266,6 +268,13 @@ def run_extra(j, st, cfg, pre, ledger, evidence_dir=None):
         (r"기업업무추진비|접대비", r"후원|기부|사회복지|장학|성금", "확인 필요", "대가 없는 후원이면 기부금"),
         (r"급여|임금", r"연말정산\s*환급|연말정산 환급", "확인 필요", "연말정산 환급액은 예수금(원천세)에서 정리하고 급여 비용이 아님"),
         (r"복리후생비|회의비", r"발주처", "확인 필요", "발주처에 준 것이면 기업업무추진비"),
+        # v4.14: 세 블라인드 시험에서 반복해 놓친 적요–계정 불일치(일반 표현)
+        (r"임차료|관리비|지급수수료|소모품비|수선비", r"보증금", "확인 필요", "보증금은 돌려받을 돈이라 비용이 아니라 임차보증금(자산)"),
+        (r"잡이익|잡수익|영업외수익", r"보증금\s*(반환|회수|환급)|보증금 돌려", "확인 필요", "보증금을 돌려받은 것은 수익이 아니라 임차보증금(자산) 감소"),
+        (r"잡이익|잡수익|영업외수익", r"(차량|기계|비품|설비|장비|집기).{0,10}(매각|처분|매도|판매)|(매각|처분|매도).{0,10}(차량|기계|비품|설비|장비)", "확인 필요",
+         "유형자산을 판 것이면 장부가액·감가상각누계액을 없애고 차액만 유형자산처분손익"),
+        (r"복리후생비|회의비", r"후원|기부|성금|불우|장학|기탁", "확인 필요", "대가 없이 준 돈이면 기부금(손금 한도 확인)"),
+        (r"복리후생비|회의비", r"클라이언트|광고주|고객사|바이어|협력사 대표", "확인 필요", "거래 상대에게 쓴 것이면 기업업무추진비"),
     ]
     seen = set()
     for acc_pat, memo_pat, verdict, why in rules:
