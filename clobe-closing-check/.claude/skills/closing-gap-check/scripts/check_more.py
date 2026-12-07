@@ -140,6 +140,30 @@ def run_more(j, st, cfg, pre, ledger, prior, base_law, base_name, pre_verdict="�
                 f"{acc}가 결산월 외 {early}개월 있는데 결산월({cm}월)만 없음 — 미지급비용 잔액이 있어도 그 결산월분 {acc} 비용이 장부에 없음 "
                 f"(월평균 {won(avg)}원)", avg)
 
+    # ── B-2 거래처별 매달 비용의 결산월분 없음(v4.15) ──
+    # 비용 계정·거래처 묶음이 결산월 전 달 거의 모두(recurring_min_months 이상, 직전 달 포함) 있는데 결산월만 없고,
+    # 결산월에 그 거래처·계정의 미지급비용(미지급금) 계상도 없음 → 결산월분 미계상. 계정 전체로도 결산월이 없으면 누락 의심, 다른 거래처는 있으면 확인 필요
+    acr_acc = set(A.get("accrued_expenses", [])) | {"미지급금"}
+    acr_cm = jy[jy["account"].isin(acr_acc) & (jy["credit"] > 0) & (jy["date"].dt.month == cm)]
+    done_b2 = " ".join(f["위치"] + f["근거 데이터"] for f in prior + cands if f["기준"] == "B-2")
+    exp = jy[(jy["debit"] > 0) & jy["account"].map(is_exp) & ~jy["account"].isin(A["salary"] + vat_in)
+             & ~jy["account"].str.contains("상각|충당|원가|매입|이자|세금|법인세") & (jy["partner"] != "")]
+    for (acc, p), g in exp.groupby(["account", "partner"]):
+        months = set(g["date"].dt.month)
+        if cm in months or (cm - 1) not in months or len(months) < T["recurring_min_months"] or acc in done_b2:
+            continue
+        if acr_cm[(acr_cm["partner"] == p) | acr_cm["memo"].str.contains(re.escape(acc))].shape[0]:
+            continue
+        mon_amt = g.groupby(g["date"].dt.month)["debit"].sum()
+        last = float(mon_amt.get(cm - 1, 0))
+        # 금액이 달마다 고른 정기 비용만(최대/최소 1.2배 이하, 월 30만원 이상) — 식대·주유처럼 들쭉날쭉한 소액 거래처는 뺌
+        if last < 300_000 or mon_amt.max() > mon_amt.min() * 1.2:
+            continue
+        acc_has_cm = (jy[(jy["account"] == acc) & (jy["debit"] > 0)]["date"].dt.month == cm).any()
+        add("B-2", "확인 필요" if acc_has_cm else "누락 의심", f"{acc} ({p}), 미지급비용",
+            f"{p} {acc}가 {min(months)}~{cm - 1}월 중 {len(months)}개월 매달 있는데 결산월({cm}월)분이 없고 결산월 미지급비용 계상도 없음 "
+            f"(직전 달 {won(last)}원 기준 추정)" + (" — 같은 계정의 다른 거래처는 결산월에 있음" if acc_has_cm else ""), last)
+
     # ── L-1(장부만) 임차인별 임대료가 끊겼는데 보증금은 그대로 ──
     rent_acc = [a for a in set(jy["account"]) if "임대료" in a and nature.get(a, "수익") == "수익"]
     dep_acc = [a for a in set(jy["account"]) | {a for a, _ in open_partner} if "임대보증금" in a]
@@ -210,15 +234,26 @@ def run_more(j, st, cfg, pre, ledger, prior, base_law, base_name, pre_verdict="�
 
         tang = [n for n in names if any(t in n for t in A["tangible_assets"]) and acc_kw not in n
                 and nature.get(n, "자산") == "자산" and not re.search(r"수선|관리|유지|임차|처분", n)]
-        for asset in tang:
+        # v4.15: 무형자산(소프트웨어·개발비 등)은 상각액을 자산에서 바로 빼는 방식이 많아 그 자산 계정의 '상각' 대변을 상각 기록으로 봄
+        intang_w = K.get("intangible_assets", [])
+        intang = [n for n in names if any(t in n for t in intang_w) and nature.get(n, "자산") == "자산" and "상각" not in n]
+        generic = set(A["tangible_assets"]) | set(intang_w) | set(K.get("asset_generic_words", []))
+        year = int(cdate.year)
+
+        def specific(text):
+            return [t for t in re.findall(r"[가-힣A-Za-z0-9\-]{2,}", re.sub(r"\(.*?\)", " ", str(text)))
+                    if t not in generic and not re.fullmatch(r"\d+(?:대|식|개|세트|EA)?|\d{4}", t)
+                    and not re.search(r"감가상각|상각|계상|결산|정액법|정률법|누계액", t)]
+        for asset in tang + intang:
             if asset in b1_done:
                 continue
             g = jy[jy["account"] == asset]
             buys = g[(g["debit"] >= T.get("small_asset_amount", 1_000_000)) & (g["date"].dt.month < cm)]
-            if buys.empty or g["credit"].sum() >= buys["debit"].sum() * 0.5:   # 대체 취득·처분이 섞이면 보지 않음
+            sold = g[(g["credit"] > 0) & ~g["memo"].str.contains("상각")]["credit"].sum()
+            if buys.empty or sold >= buys["debit"].sum() * 0.5:   # 대체 취득·처분이 섞이면 보지 않음
                 continue
             mb = int(buys["date"].dt.month.min())
-            acc = accum_of(asset)
+            acc = asset if asset in intang else accum_of(asset)
             if acc is None:
                 if abs(opening.get(asset, 0)) < 0.5:
                     add("B-1", "누락 의심", f"감가상각비, {asset}",
@@ -226,26 +261,32 @@ def run_more(j, st, cfg, pre, ledger, prior, base_law, base_name, pre_verdict="�
                         f"(감가상각비 {won(dep_total)}원) — 취득 다음 달부터(사용 시작 기준) 상각했는지 확인", buys["debit"].sum())
                 continue
             crl = jy[(jy["account"] == acc) & (jy["credit"] > 0)]
+            if acc == asset:
+                crl = crl[crl["memo"].str.contains("상각")]
             cr = crl.groupby(crl["date"].dt.month)["credit"].sum()
             if 0 < len(cr) < 3:
                 # 연말에 자산별로 한 번 잡는 회사: 상각 적요의 '취득가 N'이나 품목에 올해 산 자산이 없으면(또는 적요가 모두 '기존') 빠진 것
                 memos = " ".join(crl["memo"])
-                memos_new = " ".join(m_ for m_ in crl["memo"] if "기존" not in m_)   # '기존 비품(PC·촬영장비)'의 품목은 새 자산 이름으로 안 봄
+                # '기존 비품(PC·촬영장비)'·'(2023.01 취득)'처럼 지난해 이전 자산이라고 적은 줄의 품목은 새 자산 이름으로 안 봄
+                old_y = lambda m_: "기존" in m_ or any(int(x) < year for x in re.findall(r"(20\d\d)\s*(?:년|\.|-)", m_))
+                memos_new = " ".join(m_ for m_ in crl["memo"] if not old_y(m_))
                 got = [float(x.replace(",", "")) for x in re.findall(r"취득가(?:액)?\s*:?\s*([\d,]{4,})", memos)]
+                # v4.15: 적요가 자산(품목)별로 적혀 있으면('지게차·랙 설비 감가상각') 취득가·'기존' 표시가 없어도 판단
+                itemized = all(specific(m_) for m_ in crl["memo"])
                 miss = []
                 for _, b in buys.iterrows():
-                    toks = [t for t in re.findall(r"[가-힣A-Za-z0-9\-]{2,}", re.sub(r"\(.*?\)", " ", b["memo"]))
-                            if t not in ("구입", "구매", "취득", "설치", "비품", "기계", "장비", "라인", "1대", "2대")]
+                    toks = specific(b["memo"])
                     named = any(t in memos_new for t in toks)
                     priced = any(abs(g_ - b["debit"]) <= b["debit"] * 0.01 for g_ in got)
-                    if not named and not priced and (got or re.search(r"기존", memos)):
+                    if toks and not named and not priced and (got or itemized or re.search(r"기존", memos)):
                         miss.append(b)
                 if miss:
                     tot = sum(b["debit"] for b in miss)
                     add("B-1", "누락 의심", f"감가상각비, {acc}({asset})",
                         f"올해 새로 취득한 {asset} {len(miss)}건 {won(tot)}원("
                         + ", ".join(f"{b['date']:%m-%d} '{b['memo']}' {won(b['debit'])}원" for b in miss[:3])
-                        + f")이 결산 상각 적요(" + (f"취득가 {', '.join(won(g_) for g_ in got[:4])}" if got else "'기존' 자산")
+                        + f")이 결산 상각 적요(" + (f"취득가 {', '.join(won(g_) for g_ in got[:4])}" if got else
+                                                    " / ".join(dict.fromkeys(crl["memo"]))[:120])
                         + ")에 없음 — 새 자산분 상각이 빠진 것으로 보임. 사용 시작 월부터 월할 상각액을 계산해 추가", tot)
                 continue
             if len(cr) < 3:

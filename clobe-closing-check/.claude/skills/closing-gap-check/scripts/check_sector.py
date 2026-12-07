@@ -291,11 +291,59 @@ def run_sector(j, st, cfg, pre, ledger, evidence_dir, info, res):
         if str(p).strip() and not cash_acc.search(str(a_)) and not any(w in str(p) for w in fin):
             pv[v].add(key(p))
         mv[v] |= set(re.findall(r"[가-힣A-Za-z0-9]+(?:지점|호점|매장|현장|공장|점|호실)(?![가-힣])|\d+\s*(?:호|층)(?![가-힣])", str(mm)))
+        # v4.15: 괄호 안 현장·고객 이름('(미소치과의원)')도 표시로 봄 — 숫자·금액·건수만 있는 괄호는 뺌(블라인드 4 E04)
+        mv[v] |= {t.strip() for t in re.findall(r"\(([^()]{2,30})\)", str(mm))
+                  if re.search(r"[가-힣A-Za-z]{2,}", re.sub(r"세금계산서|계산서|\d+\s*건|\d", "", t))}
+    # v4.15: 대금 지급·회수 쌍은 그 거래처에 같은 금액의 채무·채권 발생이 2건 이상 앞서 있으면 두 건을 각각 정산한 것(블라인드 4 E03·E05·E01)
+    invoices = None
+    if evidence_dir:
+        try:
+            from check_evidence import read_invoices
+            invoices = [x for x in (read_invoices(evidence_dir, "매출"), read_invoices(evidence_dir, "매입")) if x is not None]
+            invoices = pd.concat(invoices, ignore_index=True) if invoices else None
+        except Exception:
+            invoices = None
+
+    def two_sources(v1, v2):
+        """두 전표가 서로 다른 원천(세금계산서·채권채무 발생) 두 건에 대응하면 그 이유를 돌려줌."""
+        rows = j[j["voucher"].isin([v1, v2])]
+        if rows.empty:
+            return None
+        d0, p = rows["date"].min(), next((x for x in rows["partner"] if str(x).strip()), "")
+        if not p:
+            return None
+        amt = float(rows["debit"].max())
+        # ① 대금 지급(외상매입금 차변)·회수(보통예금 차변 + 외상매출금 대변): 앞선 90일 안의 같은 금액 발생 건수
+        pay = rows[rows["account"].isin(["외상매입금", "미지급금"]) & (rows["debit"] > 0)]
+        rec = rows[rows["account"].isin(["외상매출금"]) & (rows["credit"] > 0)]
+        if not pay.empty or not rec.empty:
+            acc_ = (pay if not pay.empty else rec)["account"].iloc[0]
+            a_ = float((pay["debit"] if not pay.empty else rec["credit"]).iloc[0])
+            side = "credit" if not pay.empty else "debit"
+            src = j[(j["account"] == acc_) & (j["partner"] == p) & (j[side].sub(a_).abs() < 1)
+                    & (j["date"] <= d0) & (j["date"] >= d0 - pd.Timedelta(days=90))]
+            if src["voucher"].nunique() >= 2:
+                return f"같은 거래처의 같은 금액 {acc_} 발생이 앞선 90일 안에 {src['voucher'].nunique()}건 — 각각을 정산한 두 거래"
+        # ② 홈택스 세금계산서 목록에 그 거래처·금액(합계 또는 공급가액)의 계산서가 날짜 ±5일 안에 2건 이상
+        if invoices is not None and len(invoices):
+            k = key(p)
+            near = invoices[(invoices["date"] >= d0 - pd.Timedelta(days=5)) & (invoices["date"] <= d0 + pd.Timedelta(days=5))
+                            & invoices["name"].map(lambda s: bool(k) and (key(s) == k or (len(k) >= 3 and (k in key(s) or key(s) in k))))]
+            hit = near[((near["amt"] + near["tax"]).sub(amt).abs() < 1) | (near["amt"].sub(amt).abs() < 1)
+                       | ((near["amt"] + near["tax"]).isin(rows["credit"].tolist()))]
+            if hit["no"].nunique() >= 2:
+                return f"홈택스 세금계산서 목록에 그 거래처·금액의 계산서가 {hit['no'].nunique()}건(승인번호가 다름) — 두 거래"
+        return None
+
     keep = []
     for c in cands:
         if c["기준"] == "A-1":
             m = re.match(r"전표 (\S+), (\S+)$", c["위치"])
             if m:
+                why = two_sources(m.group(1), m.group(2))
+                if why:
+                    ok.append({"기준": "A-1", "내용": f"{c['위치']} — {c['근거 데이터']}", "정상으로 본 이유": f"같은 금액이지만 {why}"})
+                    continue
                 a1, a2 = pv.get(m.group(1), set()), pv.get(m.group(2), set())
                 t1, t2 = mv.get(m.group(1), set()), mv.get(m.group(2), set())
                 if a1 and a2 and not (a1 & a2):

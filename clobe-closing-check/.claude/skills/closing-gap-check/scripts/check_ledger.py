@@ -1039,13 +1039,21 @@ def main():
     # v4.14: B-12(유동성 대체·약정 경과이자)·A-4(계정–적요 불일치)는 세 블라인드 시험에서 반복해 놓쳐 기본으로 켬
     sys.path.insert(0, str(HERE / "scripts"))
     from check_extra import run_extra
-    default_extra = {"B-12", "A-4"}
+    default_extra = {"B-12", "A-4", "B-10"}   # v4.15: B-10 보강(외화 거래처) 추가
     c, n, s, ok = run_extra(LAST_JOURNAL, LAST_STATE, cfg, res.get("결산 단계") == "결산 전", a.ledger, a.evidence_dir,
                             only=None if a.extra else default_extra)
     if not a.extra:   # 보류 기준 전체용 참고·예외는 --extra일 때만
         n = []
         s = [x for x in s if any(code in str(x.get("기준", "")) for code in default_extra)]
         ok = [x for x in ok if any(code in str(x.get("기준", "")) for code in default_extra)]
+    res["후보"] += c
+    res["데이터 참고사항"] += n
+    res["점검하지 못한 기준"] += s
+    res["정상으로 본 예외"] += ok
+    # v4.15: 회사정보(기말환율·상환 조건·퇴직금 추계액·기말 재고·이자 후취·대손 설정률)와 재고실사표를 장부 잔액과 대조, 선납세금 미상계
+    from check_notes import run_notes
+    c, n, s, ok = run_notes(LAST_JOURNAL, LAST_STATE, cfg, res.get("결산 단계") == "결산 전",
+                            info or (LAST_STATE or {}).get("comp"), a.evidence_dir, res["후보"], LAW, NAME)
     res["후보"] += c
     res["데이터 참고사항"] += n
     res["점검하지 못한 기준"] += s
