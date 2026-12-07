@@ -745,6 +745,19 @@ def run(ledger, cfg, company_info=None):
     days = T["duplicate_days"]
     # v4.11: '12월 임대료'·'1월 202호 임대료'처럼 '분' 없이 달만 적은 적요도 서로 다른 달이면 정기 거래로 봄(블라인드 B04 오탐)
     month_tag = re.compile(r"(?<!\d)(\d{1,2})\s*월(?:\s*분)?(?!\s*\d{1,2}\s*일)")
+    # v4.14: 적요의 식별번호(B/L·송장·주문·계약 번호 등 영문+숫자, 6자리 이상 숫자, 'No./#/번호' 뒤 번호)가
+    # 두 전표에서 서로 겹치지 않으면 서로 다른 거래로 봄. 번호가 같거나 한쪽이라도 번호가 없으면 그대로 중복 의심.
+    def id_tags(memo):
+        s = str(memo)
+        out = set()
+        for t in re.findall(r"[A-Za-z0-9][A-Za-z0-9/\-]{3,}", s):
+            t = t.strip("/-")
+            if re.fullmatch(r"\d{4}-\d{1,2}(?:-\d{1,2})?|\d{1,2}/\d{1,2}", t):
+                continue
+            if (re.search(r"[A-Za-z]", t) and len(re.findall(r"\d", t)) >= 3) or re.fullmatch(r"\d{6,}", t):
+                out.add(t.upper())
+        out |= {"#" + n for n in re.findall(r"(?:No\.?|#|번호)\s*:?\s*(\d{3,})", s, re.I)}
+        return out
     pairs, regular = {}, {}
     for (acc, p), g in j[j["debit"] > 0].groupby(["account", "partner"]):
         for amt, g2 in g.groupby("debit"):
@@ -759,8 +772,11 @@ def run(ledger, cfg, company_info=None):
                 key = (vs[i - 1], vs[i]) if vs[i] else (f"{ds[i - 1]:%Y-%m-%d}", f"{ds[i]:%Y-%m-%d}", p)
                 t1, t2 = month_tag.search(ms[i - 1]), month_tag.search(ms[i])
                 reason = None
+                i1, i2 = id_tags(ms[i - 1]), id_tags(ms[i])
                 if t1 and t2 and t1.group(1) != t2.group(1):
                     reason = f"적요가 '{t1.group(1)}월분'·'{t2.group(1)}월분'으로 서로 다른 달의 거래"
+                elif i1 and i2 and not (i1 & i2):
+                    reason = f"적요의 식별번호가 서로 다름({', '.join(sorted(i1))} / {', '.join(sorted(i2))}) — 두 거래"
                 elif n_months >= T["recurring_min_months"] and ds[i].to_period("M") != ds[i - 1].to_period("M"):
                     reason = f"같은 금액이 {n_months}개월에 걸쳐 매달 반복되는 정기 거래이고 두 전표가 서로 다른 달"
                 if reason:

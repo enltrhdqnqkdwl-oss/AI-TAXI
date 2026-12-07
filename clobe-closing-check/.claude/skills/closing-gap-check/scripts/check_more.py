@@ -185,8 +185,83 @@ def run_more(j, st, cfg, pre, ledger, prior, base_law, base_name, pre_verdict="�
                 f"세법은 이런 품목(시행령 제31조 제6항)을 사용 연도 비용으로 처리해도 손금으로 인정하므로, 회사의 자산 계상 기준으로 판단",
                 r["debit"], law=LAW["A-2+"])
 
+    # ── B-1 당기 취득 자산 상각 누락(v4.14) ──
+    # 같은 자산 계정에 올해 새로 산 자산이 있는데 그 자산의 감가상각누계액이 취득 뒤에도 전과 똑같은 금액만 매달 쌓임
+    # (기존 자산분만 상각하고 새 자산분을 빠뜨림). 누계액 계정이 아예 없는 새 자산 계정도 본다.
+    # 매달 상각하지 않고 연말 한 번만 잡는 회사는 장부만으로 새 자산분 포함 여부를 알 수 없어 보지 않는다.
+    acc_kw = A["accumulated_depreciation_keyword"]
+    tol = T.get("dep_unchanged_tol")
+    dep_exp = A.get("depreciation_expense", [])
+    dep_total = float(jy.loc[jy["account"].isin(dep_exp), "debit"].sum())
+    b1_done = " ".join(f["위치"] for f in prior if f["기준"] == "B-1")
+    if tol is not None and dep_total > 0:
+        names = sorted(set(jy["account"]) | set(code_name.values()))
+        by_name = {n: c for c, n in code_name.items()}
+        codes = sorted(code_name, key=int)
+
+        def accum_of(asset):
+            c = by_name.get(asset)
+            if c:
+                i = codes.index(c)
+                for c2 in codes[i + 1:i + 3]:
+                    if acc_kw in code_name[c2]:
+                        return code_name[c2]
+            return next((n for n in names if acc_kw in n and asset in n), None)
+
+        tang = [n for n in names if any(t in n for t in A["tangible_assets"]) and acc_kw not in n
+                and nature.get(n, "자산") == "자산" and not re.search(r"수선|관리|유지|임차|처분", n)]
+        for asset in tang:
+            if asset in b1_done:
+                continue
+            g = jy[jy["account"] == asset]
+            buys = g[(g["debit"] >= T.get("small_asset_amount", 1_000_000)) & (g["date"].dt.month < cm)]
+            if buys.empty or g["credit"].sum() >= buys["debit"].sum() * 0.5:   # 대체 취득·처분이 섞이면 보지 않음
+                continue
+            mb = int(buys["date"].dt.month.min())
+            acc = accum_of(asset)
+            if acc is None:
+                if abs(opening.get(asset, 0)) < 0.5:
+                    add("B-1", "누락 의심", f"감가상각비, {asset}",
+                        f"올해 {mb}월에 {asset} {won(buys['debit'].sum())}원을 취득했는데 그 자산의 {acc_kw} 계정이 없고, 다른 자산은 상각함"
+                        f"(감가상각비 {won(dep_total)}원) — 취득 다음 달부터(사용 시작 기준) 상각했는지 확인", buys["debit"].sum())
+                continue
+            crl = jy[(jy["account"] == acc) & (jy["credit"] > 0)]
+            cr = crl.groupby(crl["date"].dt.month)["credit"].sum()
+            if 0 < len(cr) < 3:
+                # 연말에 자산별로 한 번 잡는 회사: 상각 적요의 '취득가 N'이나 품목에 올해 산 자산이 없으면(또는 적요가 모두 '기존') 빠진 것
+                memos = " ".join(crl["memo"])
+                memos_new = " ".join(m_ for m_ in crl["memo"] if "기존" not in m_)   # '기존 비품(PC·촬영장비)'의 품목은 새 자산 이름으로 안 봄
+                got = [float(x.replace(",", "")) for x in re.findall(r"취득가(?:액)?\s*:?\s*([\d,]{4,})", memos)]
+                miss = []
+                for _, b in buys.iterrows():
+                    toks = [t for t in re.findall(r"[가-힣A-Za-z0-9\-]{2,}", re.sub(r"\(.*?\)", " ", b["memo"]))
+                            if t not in ("구입", "구매", "취득", "설치", "비품", "기계", "장비", "라인", "1대", "2대")]
+                    named = any(t in memos_new for t in toks)
+                    priced = any(abs(g_ - b["debit"]) <= b["debit"] * 0.01 for g_ in got)
+                    if not named and not priced and (got or re.search(r"기존", memos)):
+                        miss.append(b)
+                if miss:
+                    tot = sum(b["debit"] for b in miss)
+                    add("B-1", "누락 의심", f"감가상각비, {acc}({asset})",
+                        f"올해 새로 취득한 {asset} {len(miss)}건 {won(tot)}원("
+                        + ", ".join(f"{b['date']:%m-%d} '{b['memo']}' {won(b['debit'])}원" for b in miss[:3])
+                        + f")이 결산 상각 적요(" + (f"취득가 {', '.join(won(g_) for g_ in got[:4])}" if got else "'기존' 자산")
+                        + ")에 없음 — 새 자산분 상각이 빠진 것으로 보임. 사용 시작 월부터 월할 상각액을 계산해 추가", tot)
+                continue
+            if len(cr) < 3:
+                continue
+            pre, post = cr[cr.index < mb], cr[cr.index > mb]
+            if pre.empty or post.empty:
+                continue
+            base = float(pre.iloc[-1])
+            if base > 0 and all(abs(float(v) - base) <= base * tol for v in post):
+                add("B-1", "누락 의심", f"감가상각비, {acc}({asset})",
+                    f"{mb}월에 {asset} {won(buys['debit'].sum())}원을 새로 취득했는데 {acc} 월 상각액이 취득 전 {won(base)}원과 취득 후 "
+                    f"{min(post.index)}~{max(post.index)}월 {won(float(post.mean()))}원으로 같음 — 새 자산분 상각이 빠진 것으로 보임"
+                    f"(기존 자산분만 상각). 새 자산의 내용연수·상각방법으로 사용 시작 월부터 상각액을 계산해 추가", buys["debit"].sum())
+
     # ── V-3 매입세액 불공제 대상 공제 ──
-    ent = [a for a in set(jy["account"]) if any(w in a for w in K.get("entertainment_accounts", []))]
+    ent =[a for a in set(jy["account"]) if any(w in a for w in K.get("entertainment_accounts", []))]
     ev_rows = jy[jy["account"].isin(ent) & (jy["debit"] > 0) & jy["voucher"].isin(vat_by_v.index)]
     for v, g in ev_rows.groupby("voucher"):
         if not v:
@@ -218,8 +293,37 @@ def run_more(j, st, cfg, pre, ledger, prior, base_law, base_name, pre_verdict="�
             f"{g['account'].iloc[0]} {won(g['debit'].sum())}원 '{g['memo'].iloc[0]}'에 부가세대급금 {won(vat_by_v[v])}원 — "
             + ("승용차(개별소비세 과세 자동차)의 구입·임차 매입세액은 불공제" if sure else
                "적요에 화물·경차·승합(9인승 이상) 표시가 없음. 개별소비세 과세 승용차면 매입세액 불공제(차종 확인)"), vat_by_v[v])
+    # v4.14: 승용차 유지비(주유·정비·통행료 등)의 매입세액도 불공제(제39조 제1항 제5호의 '유지'). 적요·거래처에 승용차 표시나
+    # 승용차 모델명이 있으면 오류 의심. 회사 차량이 승용차로만 보이면(차량 취득·리스 적요) 차종 표시 없는 유지비는 확인 필요로 묶음
+    models = K.get("passenger_car_models", [])
+    run_w = K.get("car_running_words", [])
+    if run_w:
+        car_words = car_bad + models
+        cw = "|".join(map(re.escape, car_words)) or "^$"
+        allj = jy[jy["memo"].str.contains("|".join(map(re.escape, run_w))) | jy["account"].str.contains("차량유지|유류")]
+        runs = allj[(allj["debit"] > 0) & allj["voucher"].isin(vat_by_v.index)
+                    & ~allj["account"].isin(vat_in) & ~allj["voucher"].isin(cars["voucher"])]
+        txt = runs["memo"] + " " + runs["partner"]
+        okm = txt.str.contains("|".join(map(re.escape, car_ok)) or "^$")
+        sure = runs[txt.str.contains(cw) & ~okm]
+        # 기초에 차종을 모르는 차량이 있으면(차량운반구 기초 잔액) 차종 표시 없는 유지비는 묶지 않음. 묶을 때도 승용차를 들인 날 이후만
+        fl = j[(j["account"].isin(car_acc) & (j["debit"] > 0)) | j["memo"].str.contains("렌트|리스|렌탈")]
+        fleet = " ".join(fl["memo"])
+        pas = fl[fl["memo"].str.contains(cw)]
+        only_pass = not pas.empty and not any(w in fleet for w in car_ok) and all(abs(opening.get(a, 0)) < 0.5 for a in car_acc)
+        maybe = runs[~txt.str.contains(cw) & ~okm & runs["account"].str.contains("차량유지|유류")
+                     & (runs["date"] >= pas["date"].min())] if only_pass else runs.iloc[0:0]
+        for grp, verdict, why in ((sure, "오류 의심", "적요·거래처에 승용차 표시가 있음"),
+                                  (maybe, "확인 필요", "회사 차량이 취득·리스 적요상 승용차로만 보이고 이 유지비에 화물·경차·승합 표시가 없음")):
+            vs = list(dict.fromkeys(v for v in grp["voucher"] if v))
+            if not vs:
+                continue
+            tot = float(sum(vat_by_v[v] for v in vs))
+            add("V-3", verdict, f"전표 {', '.join(vs[:3])}" + (f" 외 {len(vs) - 3}건" if len(vs) > 3 else "") + f" ({grp['account'].iloc[0]})",
+                f"차량 유지비 {len(vs)}건(예: '{grp['memo'].iloc[0]}')에 부가세대급금 합계 {won(tot)}원 — {why}. "
+                "개별소비세 과세 승용차의 유지 관련 매입세액은 불공제(부가가치세법 제39조 제1항 제5호)", tot)
     ex = K.get("exempt_goods", [])
-    book = _sheet(ledger, "매입매출장", ["유형"])
+    book =_sheet(ledger, "매입매출장", ["유형"])
     flagged_ex = False
     if book is not None:
         tcol, vcol = EC.find_col(book.columns, "유형"), next((c for c in book.columns if "부가세" in c or c == "세액"), None)
