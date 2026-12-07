@@ -12,6 +12,7 @@
 결과: 항목별 상태(준비됨 / 확인 필요 / 없음)와 없으면 못 보는 기준, 전체 판정, 수임처에 보낼 자료 요청 문구 초안
 
 사용: python check_ready.py 장부.xlsx 준비점검.json [--format 형식.json] [--evidence-dir 폴더] [--company-info ...] [--stage "결산 전"]
+     [--prev 지난번준비점검.json]   ← 자료가 일부만 왔을 때: 받은 것은 빼고 남은 것만 다시 부탁하는 '재요청 문구'(v4.15)
 """
 import argparse
 import json
@@ -241,6 +242,47 @@ def analyze(ledger, evidence_dir=None, fmt=None, config=None, company_info=None,
     return out
 
 
+def _req_name(n):
+    m = re.match(r"카드: (.+)$", n)
+    if m:
+        return f"{m.group(1)} 이용내역"
+    m = re.match(r"통장: (.+)$", n)
+    if m:
+        return f"{m.group(1)} 거래내역"
+    return re.sub(r"\(원천세\)$", "", n)
+
+
+def remind_msg(out, prev):
+    """v4.15 재요청 문구: 지난번 준비 점검(prev)에서 요청한 자료 중 받은 것은 고맙다고, 남은 것만 '한 번만 더' 부탁.
+    일부 달만 온 자료는 남은 달만 다시 요청('(나머지 달만 부탁드려요)'). 체험 페이지 v11.9 '재요청 문구 작성하기'와 같은 규칙."""
+    now = [x for x in out["항목"] if x["요청"]]
+    asks = [t for t in dict.fromkeys(x["요청"] for x in now)]
+    named_card = any(re.match(r"\S+ 법인카드 이용내역 \(", t) for t in asks)
+    named_bank = any(re.match(r"\S+ 거래내역 \(", t) and not t.startswith("통장 ") for t in asks)
+    asks = [t for t in asks if not (named_card and t.startswith("법인카드 이용내역 (")) and not (named_bank and t.startswith("통장 거래내역 ("))]
+    p_items = [x for x in (prev or {}).get("항목", []) if x.get("요청")]
+    pn = [x["항목"] for x in p_items]
+    lump = "증빙" in pn   # 지난번에 증빙을 통째로 요청했으면 지금 준비된 증빙은 모두 받은 것
+    now_names = {x["항목"] for x in now}
+    got = [_req_name(x["항목"]) for x in out["항목"] if x["상태"] == "준비됨" and x["구분"] != "장부" and x["항목"] != "계좌 빠짐 확인"
+           and ((lump and x["구분"] == "증빙") or x["항목"] in pn)]
+    got += [_req_name(n) for n in pn if n != "증빙" and n not in now_names]
+    got = list(dict.fromkeys(got))
+    if any(g.endswith("카드 이용내역") and g != "법인카드 이용내역" for g in got):   # '신한카드 이용내역'이 있으면 일반 '법인카드 이용내역'은 같은 자료
+        got = [g for g in got if g != "법인카드 이용내역"]
+    if any(g.endswith(" 거래내역") and g != "통장 거래내역" for g in got):
+        got = [g for g in got if g != "통장 거래내역"]
+    part ={x["요청"] for x in now if any(p["항목"] == x["항목"] and p["요청"] != x["요청"] for p in p_items)}
+    y = (out.get("결산일") or "")[:4]
+    hi = f"안녕하세요. {out.get('회사') or ''} {y}년 결산 자료 보내 주셔서 감사합니다.\n".replace("  ", " ")
+    thanks = f"보내 주신 {', '.join(got)} 잘 받았습니다.\n" if got else ""
+    if not asks:
+        return hi + thanks + "요청드린 자료를 모두 받았습니다. 받은 자료로 결산을 진행하겠습니다. 감사합니다."
+    return (hi + thanks + "확인해 보니 아래 자료가 아직 없어 한 번만 더 부탁드립니다.\n\n"
+            + "\n".join(f"{i}. {t}" + (" (나머지 달만 부탁드려요)" if t in part else "") for i, t in enumerate(asks, 1))
+            + "\n\n이미 보내 주셨다면 파일 이름만 알려 주세요. 다시 확인하겠습니다. 감사합니다.")
+
+
 def main():
     ap = argparse.ArgumentParser(description="결산 점검 전 자료 준비 점검")
     ap.add_argument("ledger")
@@ -250,16 +292,21 @@ def main():
     ap.add_argument("--company-info", default=None)
     ap.add_argument("--evidence-dir", default=None)
     ap.add_argument("--stage", default=None)
+    ap.add_argument("--prev", default=None, help="지난번 자료 준비 점검 결과 json — 주면 남은 자료만 다시 부탁하는 재요청 문구도 만듦(v4.15)")
     a = ap.parse_args()
     out = analyze(a.ledger, a.evidence_dir, a.format, a.config, a.company_info, a.stage)
+    if a.prev:
+        out["재요청 문구"] = remind_msg(out, json.loads(Path(a.prev).read_text(encoding="utf-8")))
     company, items, verdict, msg, cdate = out["회사"], out["항목"], out["판정"], out["자료 요청 문구"], out["결산일"]
     Path(a.out).write_text(json.dumps(out, ensure_ascii=False, indent=2), encoding="utf-8")
     mark = {"준비됨": "✅", "확인 필요": "⚠️", "없음": "❌"}
     print(f"[자료 준비 점검] {company} 결산일 {cdate} — {verdict} (준비됨 {out['준비됨']} · 확인 필요 {out['확인 필요']} · 없음 {out['없음']})")
     for x in items:
         print(f"  {mark[x['상태']]} [{x['구분']}] {x['항목']}: {x['근거']}" + (f"  → 없으면: {x['없으면 못 보는 것']}" if x["상태"] != "준비됨" and x["없으면 못 보는 것"] else ""))
-    if msg:
+    if msg and not a.prev:
         print("\n[자료 요청 문구 초안]\n" + msg)
+    if a.prev:
+        print("\n[재요청 문구 초안]\n" + out["재요청 문구"])
 
 
 if __name__ == "__main__":
