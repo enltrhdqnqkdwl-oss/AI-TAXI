@@ -72,7 +72,16 @@ def won(x):
 
 
 def months_text(ms):
-    return ", ".join(f"{m}월" for m in ms)
+    """이어진 달은 묶어서(v4.14): [1..12] → '1~12월', [3, 5, 6, 7] → '3월, 5~7월'"""
+    ms = sorted({int(m) for m in ms})
+    out, i = [], 0
+    while i < len(ms):
+        k = i
+        while k + 1 < len(ms) and ms[k + 1] == ms[k] + 1:
+            k += 1
+        out.append(f"{ms[i]}~{ms[k]}월" if k > i else f"{ms[i]}월")
+        i = k + 1
+    return ", ".join(out)
 
 
 # ── 회사 찾기·기록 읽기 ──

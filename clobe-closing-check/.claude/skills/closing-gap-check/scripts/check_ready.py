@@ -33,7 +33,16 @@ def won(x):
 
 
 def months_text(ms):
-    return ", ".join(f"{m}월" for m in ms)
+    """이어진 달은 묶어서(v4.14, 카톡 요청 문구용): [1..12] → '1~12월', [3, 5, 6, 7] → '3월, 5~7월'"""
+    ms = sorted({int(m) for m in ms})
+    out, i = [], 0
+    while i < len(ms):
+        k = i
+        while k + 1 < len(ms) and ms[k + 1] == ms[k] + 1:
+            k += 1
+        out.append(f"{ms[i]}~{ms[k]}월" if k > i else f"{ms[i]}월")
+        i = k + 1
+    return ", ".join(out)
 
 
 NON_SALES = r"이자|잡이익|잡수입|배당|처분이익|환산이익|외환차익|보험차익|환입|채무면제|자산수증|평가이익"
@@ -87,7 +96,7 @@ def analyze(ledger, evidence_dir=None, fmt=None, config=None, company_info=None,
     cnt = jy.groupby(jy["date"].dt.month).size().to_dict()
     empty = [m for m in need_months if not cnt.get(m)]
     add("장부", "전표 기간", "없음" if cm in empty else ("확인 필요" if empty else "준비됨"),
-        (f"전표가 없는 달: {months_text(empty)}" if empty else f"1월~{cm}월 전표 모두 있음") + f" (전표 {len(jy):,}줄)",
+        (f"전표가 없는 달: {months_text(empty)}" if empty else f"1~{cm}월 전표 모두 있음") + f" (전표 {len(jy):,}줄)",
         "결산월 전표가 없으면 결산 점검 전체", f"{months_text(empty)} 전표 입력" if empty else "")
     dsum, csum = float(j["debit"].sum()), float(j["credit"].sum())
     add("장부", "차변·대변 합계", "준비됨" if abs(dsum - csum) < 1 else "없음",
@@ -107,7 +116,7 @@ def analyze(ledger, evidence_dir=None, fmt=None, config=None, company_info=None,
     # ── 2·3. 증빙 기간·빠진 계좌·카드 ──
     def cover(name, dates, blocks, ask_name):
         if dates is None or len(dates) == 0:
-            add("증빙", name, "없음", "파일이 없거나 읽지 못함", blocks, f"{ask_name} (1월~{cm}월)")
+            add("증빙", name, "없음", "파일이 없거나 읽지 못함", blocks, f"{ask_name} (1~{cm}월)")
             return
         d = pd.to_datetime(pd.Series(dates))
         d = d[d.dt.year == y]
@@ -120,7 +129,7 @@ def analyze(ledger, evidence_dir=None, fmt=None, config=None, company_info=None,
         elif late > 10:
             add("증빙", name, "확인 필요", f"마지막 거래 {last:%Y-%m-%d} — 결산일까지 {late}일 비어 있음", blocks, f"{ask_name} {last:%m/%d} 이후 ~ 결산일")
         else:
-            add("증빙", name, "준비됨", f"1월~{cm}월 다 있음 (마지막 {last:%Y-%m-%d})", blocks, "")
+            add("증빙", name, "준비됨", f"1~{cm}월 다 있음 (마지막 {last:%Y-%m-%d})", blocks, "")
 
     if ev is None:
         add("증빙", "증빙 폴더", "없음", "증빙 폴더를 주지 않음 — 장부만으로 점검", "통장·카드·세금계산서·원천세·인건비 대조(X·W·E)", "통장·카드·세금계산서·신고내역조회·급여대장")
@@ -150,7 +159,7 @@ def analyze(ledger, evidence_dir=None, fmt=None, config=None, company_info=None,
                 src[bk] = "수임처 기본정보 주거래 계좌"
         for bk, where in src.items():
             if not any(k in n for k in keys(bk) for n in bnames):
-                add("증빙", f"통장: {bk}", "없음", f"{where}에 '{bk}'가 있는데 그 은행 거래내역 파일이 없음", "X-1 그 계좌의 거래", f"{bk} 거래내역 (1월~{cm}월)")
+                add("증빙", f"통장: {bk}", "없음", f"{where}에 '{bk}'가 있는데 그 은행 거래내역 파일이 없음", "X-1 그 계좌의 거래", f"{bk} 거래내역 (1~{cm}월)")
         c, cnames = read_card(ev)
         cover("법인카드 이용내역", None if c is None else c["date"], "X-2 카드–장부 대조", "법인카드 이용내역")
         cardcos = sorted({re.sub(r"\(.*\)|\s.*", "", p).strip() for p in j["partner"].astype(str) if "카드" in p and "가맹" not in p})
@@ -160,7 +169,7 @@ def analyze(ledger, evidence_dir=None, fmt=None, config=None, company_info=None,
                 csrc[co] = "수임처 기본정보 법인카드"
         for co, where in csrc.items():
             if keys(co) and not any(k in n for k in keys(co) for n in cnames):
-                add("증빙", f"카드: {co}", "없음", f"{where}에 '{co}'가 있는데 그 카드 이용내역이 없음", "X-2 그 카드의 사용분", f"{co} 법인카드 이용내역 (1월~{cm}월)")
+                add("증빙", f"카드: {co}", "없음", f"{where}에 '{co}'가 있는데 그 카드 이용내역이 없음", "X-2 그 카드의 사용분", f"{co} 법인카드 이용내역 (1~{cm}월)")
         for side in ("매출", "매입"):
             x = read_invoices(ev, side)
             cover(f"전자세금계산서 {side}", None if x is None else x["date"], f"X-3 {side} 세금계산서 대조", f"홈택스 전자세금계산서 {side} 목록")
@@ -168,14 +177,14 @@ def analyze(ledger, evidence_dir=None, fmt=None, config=None, company_info=None,
         p = _read_payroll(ev) if (jy["account"].isin(A["salary"])).any() else None
         if (jy["account"].isin(A["salary"])).any():
             if p is None:
-                add("증빙", "급여대장", "없음", "장부에 급여가 있는데 급여대장이 없음", "E-1 인건비 누락 · E-2 제조원가 분류 · W-2 원천세 대조", f"급여대장 (1월~{cm}월)")
+                add("증빙", "급여대장", "없음", "장부에 급여가 있는데 급여대장이 없음", "E-1 인건비 누락 · E-2 제조원가 분류 · W-2 원천세 대조", f"급여대장 (1~{cm}월)")
             elif isinstance(p, str):   # v4.10: 파일은 있으나 열을 못 읽음
                 add("증빙", "급여대장", "확인 필요", f"{p}는 있으나 지급일·지급 금액 열을 찾지 못함", "E-1 인건비 누락 · E-2 제조원가 분류 · W-2 원천세 대조",
                     "급여대장을 지급일·귀속연월·지급합계 열이 있는 형식으로")
             else:
                 gm = sorted({int(s[5:7]) for s in p["귀속"] if s[:4] == str(y)})
                 miss = [m for m in need_months if m not in gm]
-                add("증빙", "급여대장", "확인 필요" if miss else "준비됨", f"빠진 귀속월: {months_text(miss)}" if miss else f"1월~{cm}월 귀속분 다 있음",
+                add("증빙", "급여대장", "확인 필요" if miss else "준비됨", f"빠진 귀속월: {months_text(miss)}" if miss else f"1~{cm}월 귀속분 다 있음",
                     "E-1 인건비 누락", f"급여대장 {months_text(miss)} 귀속분" if miss else "")
         has_filing = bool(files(ev, ("신고내역조회",)))
         add("증빙", "신고내역조회(원천세)", "준비됨" if has_filing else "없음", "홈택스 신고내역조회 있음" if has_filing else "원천세·지급명세서 신고 내역이 없음",
@@ -213,6 +222,10 @@ def analyze(ledger, evidence_dir=None, fmt=None, config=None, company_info=None,
     lacking = [x for x in items if x["상태"] != "준비됨"]
     verdict = ("장부부터 확인" if bad_book else "자료 요청 후 점검 (지금도 있는 자료로 점검은 가능)" if lacking else "바로 점검 가능")
     asks = [x["요청"] for x in items if x["요청"]]
+    # v4.14: 카드사·은행을 집어 요청한 줄이 있으면 일반 줄('법인카드 이용내역 (…)'·'통장 거래내역 (…)')은 빼서 같은 자료를 두 번 요청하지 않음
+    named_card = any(re.match(r"\S+ 법인카드 이용내역 \(", t) for t in asks)
+    named_bank = any(re.match(r"\S+ 거래내역 \(", t) and not t.startswith("통장 ") for t in asks)
+    asks = [t for t in asks if not (named_card and t.startswith("법인카드 이용내역 (")) and not (named_bank and t.startswith("통장 거래내역 ("))]
     msg = ""
     if asks:
         msg = (f"안녕하세요. {company} {y}년 결산을 준비하고 있습니다.\n정확한 결산을 위해 아래 자료를 보내 주시면 감사하겠습니다.\n\n"
