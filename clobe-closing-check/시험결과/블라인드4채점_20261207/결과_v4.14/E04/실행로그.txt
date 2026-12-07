@@ -1,0 +1,10 @@
+/Users/su1n/Downloads/AI 실습/AI-TAXI/.venv/bin/python /Users/su1n/Downloads/AI 실습/AI-TAXI/clobe-closing-check/.claude/skills/closing-gap-check/scripts/check_ledger.py /Users/su1n/Downloads/AI 실습/AI-TAXI/clobe-closing-check/시험결과/블라인드4_20261207/장부/E04/도담인테리어_분개장_2025_v1.0.xlsx /Users/su1n/Downloads/AI 실습/AI-TAXI/clobe-closing-check/시험결과/블라인드4채점_20261207/결과_v4.14/E04/점검후보.json --company-info /Users/su1n/Downloads/AI 실습/AI-TAXI/clobe-closing-check/시험결과/블라인드4_20261207/장부/E04/도담인테리어_회사정보_v1.0.json
+
+[알림] 위하고 분개장 형식으로 보고 wehago.json을 사용합니다(--format으로 바꿀 수 있음)
+후보 7건 {'B-5': 1, 'A-1': 2, 'T-3': 4} / 예외 1건 / 점검 못 함 1건 / 참고 7건
+저장: /Users/su1n/Downloads/AI 실습/AI-TAXI/clobe-closing-check/시험결과/블라인드4채점_20261207/결과_v4.14/E04/점검후보.json
+
+/Users/su1n/Downloads/AI 실습/AI-TAXI/clobe-closing-check/.claude/skills/closing-gap-check/scripts/check_extra.py:281: UserWarning: This pattern is interpreted as a regular expression, and has match groups. To actually get the groups, use str.extract.
+  x = j[j["account"].str.contains(acc_pat) & memo.str.contains(memo_pat) & ((j["debit"] > 0) | (j["credit"] > 0))]
+/Users/su1n/Downloads/AI 실습/AI-TAXI/clobe-closing-check/.claude/skills/closing-gap-check/scripts/check_extra.py:281: UserWarning: This pattern is interpreted as a regular expression, and has match groups. To actually get the groups, use str.extract.
+  x = j[j["account"].str.contains(acc_pat) & memo.str.contains(memo_pat) & ((j["debit"] > 0) | (j["credit"] > 0))]

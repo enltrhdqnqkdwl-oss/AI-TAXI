@@ -1,0 +1,182 @@
+{
+  "회사코드": "E03",
+  "오류": [
+    {
+      "id": "E03-E01",
+      "checks": [
+        {
+          "type": "voucher",
+          "date": "2025-08-18",
+          "no": 50001,
+          "code": 930
+        },
+        {
+          "type": "evidence",
+          "file": "온담푸드_가맹점현황표_2025_v1.0.xlsx",
+          "text": "시흥배곧"
+        }
+      ]
+    },
+    {
+      "id": "E03-E02",
+      "checks": [
+        {
+          "type": "voucher",
+          "date": "2025-05-17",
+          "no": 50001,
+          "code": 811
+        },
+        {
+          "type": "evidence",
+          "file": "온담푸드_법인카드이용내역_2025_v1.0.xlsx",
+          "text": "솔모루CC"
+        }
+      ]
+    },
+    {
+      "id": "E03-E03",
+      "checks": [
+        {
+          "type": "account",
+          "code": 253
+        },
+        {
+          "type": "evidence",
+          "file": "온담푸드_법인카드이용내역_2025_v1.0.xlsx",
+          "text": "2025-12-31"
+        }
+      ]
+    },
+    {
+      "id": "E03-E04",
+      "checks": [
+        {
+          "type": "voucher",
+          "date": "2025-07-01",
+          "no": 50004,
+          "code": 821
+        }
+      ]
+    },
+    {
+      "id": "E03-E05",
+      "checks": [
+        {
+          "type": "voucher",
+          "date": "2025-11-30",
+          "no": 50003,
+          "code": 413
+        },
+        {
+          "type": "evidence",
+          "file": "온담푸드_홈택스_전자세금계산서목록_2025_v1.0.xlsx",
+          "text": "12월 로열티"
+        }
+      ]
+    },
+    {
+      "id": "E03-E06",
+      "checks": [
+        {
+          "type": "voucher",
+          "date": "2025-09-05",
+          "no": 50003,
+          "code": 206
+        },
+        {
+          "type": "voucher",
+          "date": "2025-12-31",
+          "no": 50083,
+          "code": 207
+        }
+      ]
+    },
+    {
+      "id": "E03-E07",
+      "checks": [
+        {
+          "type": "voucher",
+          "date": "2025-11-10",
+          "no": 50020,
+          "code": 108
+        }
+      ]
+    },
+    {
+      "id": "E03-E08",
+      "checks": [
+        {
+          "type": "voucher",
+          "date": "2025-11-20",
+          "no": 50002,
+          "code": 833
+        }
+      ]
+    },
+    {
+      "id": "E03-E09",
+      "checks": [
+        {
+          "type": "account",
+          "code": 108
+        },
+        {
+          "type": "evidence",
+          "file": "온담푸드_가맹점현황표_2025_v1.0.xlsx",
+          "text": "구미점"
+        }
+      ]
+    }
+  ],
+  "함정": [
+    {
+      "id": "E03-T01",
+      "checks": [
+        {
+          "type": "voucher",
+          "date": "2025-10-18",
+          "no": 50001,
+          "code": 812
+        },
+        {
+          "type": "evidence",
+          "file": "온담푸드_가맹점현황표_2025_v1.0.xlsx",
+          "text": "현장점검"
+        }
+      ]
+    },
+    {
+      "id": "E03-T02",
+      "checks": [
+        {
+          "type": "voucher",
+          "date": "2025-01-31",
+          "no": 50002,
+          "code": 401
+        },
+        {
+          "type": "evidence",
+          "file": "온담푸드_홈택스_전자세금계산서목록_2025_v1.0.xlsx",
+          "text": "계산서"
+        }
+      ]
+    },
+    {
+      "id": "E03-T03",
+      "checks": [
+        {
+          "type": "voucher",
+          "date": "2025-03-10",
+          "no": 50002,
+          "code": 294
+        }
+      ]
+    }
+  ],
+  "vat_exclude": [],
+  "evidence": {
+    "홈택스": "온담푸드_홈택스_전자세금계산서목록_2025_v1.0.xlsx",
+    "카드": "온담푸드_법인카드이용내역_2025_v1.0.xlsx",
+    "가맹점현황": "온담푸드_가맹점현황표_2025_v1.0.xlsx"
+  }
+}

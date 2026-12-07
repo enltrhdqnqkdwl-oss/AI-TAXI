@@ -1,0 +1,182 @@
+{
+  "회사코드": "E04",
+  "오류": [
+    {
+      "id": "E04-E01",
+      "checks": [
+        {
+          "type": "voucher",
+          "date": "2025-12-08",
+          "no": 50005,
+          "code": 411
+        }
+      ]
+    },
+    {
+      "id": "E04-E02",
+      "checks": [
+        {
+          "type": "voucher",
+          "date": "2025-05-13",
+          "no": 50001,
+          "code": 208
+        },
+        {
+          "type": "voucher",
+          "date": "2025-12-31",
+          "no": 50002,
+          "code": 209
+        }
+      ]
+    },
+    {
+      "id": "E04-E03",
+      "checks": [
+        {
+          "type": "account",
+          "code": 295
+        },
+        {
+          "type": "voucher",
+          "date": "2025-09-05",
+          "no": 50001,
+          "code": 295
+        }
+      ]
+    },
+    {
+      "id": "E04-E04",
+      "checks": [
+        {
+          "type": "voucher",
+          "date": "2025-12-05",
+          "no": 50003,
+          "code": 931
+        }
+      ]
+    },
+    {
+      "id": "E04-E05",
+      "checks": [
+        {
+          "type": "voucher",
+          "date": "2025-10-14",
+          "no": 50001,
+          "code": 601
+        },
+        {
+          "type": "voucher",
+          "date": "2025-10-14",
+          "no": 50002,
+          "code": 601
+        }
+      ]
+    },
+    {
+      "id": "E04-E06",
+      "checks": [
+        {
+          "type": "voucher",
+          "date": "2025-11-12",
+          "no": 50003,
+          "code": 601
+        },
+        {
+          "type": "voucher",
+          "date": "2025-11-12",
+          "no": 50003,
+          "code": 135
+        }
+      ]
+    },
+    {
+      "id": "E04-E07",
+      "checks": [
+        {
+          "type": "voucher",
+          "date": "2025-06-18",
+          "no": 50002,
+          "code": 601
+        }
+      ]
+    },
+    {
+      "id": "E04-E08",
+      "checks": [
+        {
+          "type": "voucher",
+          "date": "2025-12-22",
+          "no": 50002,
+          "code": 251
+        }
+      ]
+    },
+    {
+      "id": "E04-E09",
+      "checks": [
+        {
+          "type": "voucher",
+          "date": "2025-03-14",
+          "no": 50001,
+          "code": 813
+        }
+      ]
+    }
+  ],
+  "함정": [
+    {
+      "id": "E04-T01",
+      "checks": [
+        {
+          "type": "voucher",
+          "date": "2025-11-17",
+          "no": 50002,
+          "code": 259
+        }
+      ]
+    },
+    {
+      "id": "E04-T02",
+      "checks": [
+        {
+          "type": "voucher",
+          "date": "2025-02-13",
+          "no": 50001,
+          "code": 648
+        }
+      ]
+    },
+    {
+      "id": "E04-T03",
+      "checks": [
+        {
+          "type": "voucher",
+          "date": "2025-12-31",
+          "no": 50004,
+          "code": 169
+        },
+        {
+          "type": "voucher",
+          "date": "2025-11-24",
+          "no": 50008,
+          "code": 601
+        }
+      ]
+    },
+    {
+      "id": "E04-T04",
+      "checks": [
+        {
+          "type": "voucher",
+          "date": "2025-09-05",
+          "no": 50001,
+          "code": 295
+        }
+      ]
+    }
+  ],
+  "vat_exclude": [
+    "2025-11-12|50003"
+  ],
+  "evidence": {}
+}

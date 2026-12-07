@@ -1,0 +1,203 @@
+{
+  "회사코드": "E01",
+  "오류": [
+    {
+      "id": "E01-E01",
+      "checks": [
+        {
+          "type": "voucher",
+          "date": "2025-11-07",
+          "no": 50005,
+          "code": 251
+        },
+        {
+          "type": "voucher",
+          "date": "2025-12-10",
+          "no": 50009,
+          "code": 251
+        }
+      ]
+    },
+    {
+      "id": "E01-E02",
+      "checks": [
+        {
+          "type": "voucher",
+          "date": "2025-12-31",
+          "no": 50006,
+          "code": 146
+        },
+        {
+          "type": "evidence",
+          "file": "한빛메디칼_재고실사표_2025_v1.0.xlsx",
+          "text": "유효기간 경과"
+        }
+      ]
+    },
+    {
+      "id": "E01-E03",
+      "checks": [
+        {
+          "type": "voucher",
+          "date": "2025-12-12",
+          "no": 50002,
+          "code": 401
+        },
+        {
+          "type": "voucher",
+          "date": "2025-12-12",
+          "no": 50003,
+          "code": 401
+        }
+      ]
+    },
+    {
+      "id": "E01-E04",
+      "checks": [
+        {
+          "type": "account",
+          "code": 109
+        },
+        {
+          "type": "account",
+          "code": 108
+        }
+      ]
+    },
+    {
+      "id": "E01-E05",
+      "checks": [
+        {
+          "type": "voucher",
+          "date": "2025-01-20",
+          "no": 50012,
+          "code": 813
+        },
+        {
+          "type": "voucher",
+          "date": "2025-01-20",
+          "no": 50012,
+          "code": 135
+        }
+      ]
+    },
+    {
+      "id": "E01-E06",
+      "checks": [
+        {
+          "type": "voucher",
+          "date": "2025-06-30",
+          "no": 50010,
+          "code": 134
+        },
+        {
+          "type": "account",
+          "code": 134
+        }
+      ]
+    },
+    {
+      "id": "E01-E07",
+      "checks": [
+        {
+          "type": "voucher",
+          "date": "2025-11-14",
+          "no": 50008,
+          "code": 108
+        },
+        {
+          "type": "evidence",
+          "file": "한빛메디칼_통장거래내역_2025_v1.0.xlsx",
+          "text": "하늘메디컬서플라이"
+        }
+      ]
+    },
+    {
+      "id": "E01-E08",
+      "checks": [
+        {
+          "type": "voucher",
+          "date": "2025-11-30",
+          "no": 50002,
+          "code": 831
+        },
+        {
+          "type": "evidence",
+          "file": "한빛메디칼_홈택스_전자세금계산서목록_2025_v1.0.xlsx",
+          "text": "12월 물류대행 수수료"
+        }
+      ]
+    },
+    {
+      "id": "E01-E09",
+      "checks": [
+        {
+          "type": "account",
+          "code": 293
+        }
+      ]
+    }
+  ],
+  "함정": [
+    {
+      "id": "E01-T01",
+      "checks": [
+        {
+          "type": "voucher",
+          "date": "2025-03-06",
+          "no": 50005,
+          "code": 401
+        },
+        {
+          "type": "evidence",
+          "file": "한빛메디칼_홈택스_전자세금계산서목록_2025_v1.0.xlsx",
+          "text": "영세율 세금계산서"
+        }
+      ]
+    },
+    {
+      "id": "E01-T02",
+      "checks": [
+        {
+          "type": "voucher",
+          "date": "2025-04-10",
+          "no": 50005,
+          "code": 401
+        },
+        {
+          "type": "evidence",
+          "file": "한빛메디칼_홈택스_전자세금계산서목록_2025_v1.0.xlsx",
+          "text": "계산서"
+        }
+      ]
+    },
+    {
+      "id": "E01-T03",
+      "checks": [
+        {
+          "type": "voucher",
+          "date": "2025-11-20",
+          "no": 50003,
+          "code": 401
+        },
+        {
+          "type": "voucher",
+          "date": "2025-11-20",
+          "no": 50004,
+          "code": 401
+        },
+        {
+          "type": "evidence",
+          "file": "한빛메디칼_홈택스_전자세금계산서목록_2025_v1.0.xlsx",
+          "text": "견인치료기 TR-5 1대"
+        }
+      ]
+    }
+  ],
+  "vat_exclude": [],
+  "evidence": {
+    "통장": "한빛메디칼_통장거래내역_2025_v1.0.xlsx",
+    "홈택스": "한빛메디칼_홈택스_전자세금계산서목록_2025_v1.0.xlsx",
+    "재고실사": "한빛메디칼_재고실사표_2025_v1.0.xlsx"
+  }
+}
