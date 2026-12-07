@@ -291,10 +291,10 @@ def run_sector(j, st, cfg, pre, ledger, evidence_dir, info, res):
         if str(p).strip() and not cash_acc.search(str(a_)) and not any(w in str(p) for w in fin):
             pv[v].add(key(p))
         mv[v] |= set(re.findall(r"[가-힣A-Za-z0-9]+(?:지점|호점|매장|현장|공장|점|호실)(?![가-힣])|\d+\s*(?:호|층)(?![가-힣])", str(mm)))
-        # v4.15: 괄호 안 현장·고객 이름('(미소치과의원)')도 표시로 봄 — 숫자·금액·건수만 있는 괄호는 뺌(블라인드 4 E04)
+        # v4.16: 괄호 안 현장·고객 이름('(미소치과의원)')도 표시로 봄 — 숫자·금액·건수만 있는 괄호는 뺌(블라인드 4 E04)
         mv[v] |= {t.strip() for t in re.findall(r"\(([^()]{2,30})\)", str(mm))
                   if re.search(r"[가-힣A-Za-z]{2,}", re.sub(r"세금계산서|계산서|\d+\s*건|\d", "", t))}
-    # v4.15: 대금 지급·회수 쌍은 그 거래처에 같은 금액의 채무·채권 발생이 2건 이상 앞서 있으면 두 건을 각각 정산한 것(블라인드 4 E03·E05·E01)
+    # v4.16: 대금 지급·회수 쌍은 그 거래처에 같은 금액의 채무·채권 발생이 2건 이상 앞서 있으면 두 건을 각각 정산한 것(블라인드 4 E03·E05·E01)
     invoices = None
     if evidence_dir:
         try:

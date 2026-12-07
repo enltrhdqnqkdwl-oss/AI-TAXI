@@ -271,7 +271,7 @@ def run_extra(j, st, cfg, pre, ledger, evidence_dir=None, only=None):
         # v4.14: 세 블라인드 시험에서 반복해 놓친 적요–계정 불일치(일반 표현)
         (r"임차료|관리비|지급수수료|소모품비|수선비", r"보증금", "확인 필요", "보증금은 돌려받을 돈이라 비용이 아니라 임차보증금(자산)"),
         (r"잡이익|잡수익|영업외수익", r"보증금", "확인 필요", "보증금을 받거나 돌려받은 것은 수익이 아님 — 받은 보증금은 돌려줄 부채(예수·가맹·임대보증금), 돌려받은 것은 임차보증금(자산) 감소"),
-        # v4.15: 블라인드 4에서 놓친 적요–계정 불일치(일반 표현)
+        # v4.16: 블라인드 4에서 놓친 적요–계정 불일치(일반 표현)
         (r"광고선전비|판매촉진비|판촉비", r"기부|후원|성금|기탁|장학|불우", "확인 필요", "대가 없이 준 돈이면 기부금(손금 한도 확인)"),
         (r"^선급금", r"선적|B/L|BL\s*No|미착|On\s*Board|선하증권", "확인 필요", "선적이 끝난 수입품 대금이면 선급금이 아니라 미착품(재고자산)"),
         (r"^퇴직급여(?!충당)", r"DB형|확정급여형|DB\s*부담|DB\s*퇴직연금", "확인 필요", "DB형 퇴직연금 부담금은 비용이 아니라 퇴직연금운용자산(퇴직급여충당부채에서 차감 표시)"),
@@ -290,7 +290,7 @@ def run_extra(j, st, cfg, pre, ledger, evidence_dir=None, only=None):
             if acc_pat.startswith("복리후생") and "거래처" in str(r["memo"]):
                 continue   # A-2가 이미 '거래처'를 본다
             if "보조금" in memo_pat and not re.search(r"기계|설비|취득|구축|장비", str(r["memo"])):
-                continue   # v4.15: 이 거름은 보조금 규칙에만(전에는 잡이익 규칙 전체에 걸려 보증금 규칙이 꺼져 있었음)
+                continue   # v4.16: 이 거름은 보조금 규칙에만(전에는 잡이익 규칙 전체에 걸려 보증금 규칙이 꺼져 있었음)
             if acc_pat == r"이자비용" and "이자" in str(r["memo"]):
                 continue
             seen.add((r["voucher"], r["account"]))
@@ -312,7 +312,7 @@ def run_extra(j, st, cfg, pre, ledger, evidence_dir=None, only=None):
                     f"순액으로 계상했다면 총액 추정 {won(r['credit'] / 0.846)}원(법인세 14%+지방세 1.4% 원천징수 가정)", r["credit"] / 0.846 - r["credit"])
 
     # ── B-10 보강: 외화 거래처 ─────────────────────────
-    # v4.15: 외환차손익(결제할 때 생김)은 환산과 별개 — 기말 환산 기록은 '환산' 계정만 본다(블라인드 4 E01·E05)
+    # v4.16: 외환차손익(결제할 때 생김)은 환산과 별개 — 기말 환산 기록은 '환산' 계정만 본다(블라인드 4 E01·E05)
     fx_gl = sum(j[j["account"].isin([a for a in A["fx_gain_loss"] if "환산" in a]) | j["account"].str.contains("환산")][["debit", "credit"]].sum())
     fxm = memo.str.contains(r"USD|EUR|JPY|CNY|\$|@\s*1[,\d]")
     if fx_gl == 0 and fxm.any():
@@ -404,7 +404,7 @@ def run_extra(j, st, cfg, pre, ledger, evidence_dir=None, only=None):
     if evidence_dir and (only is None or "V-1" in only):
         try:
             v1(cands, notes, skipped, ok, add, ledger, evidence_dir, y)
-        except (ValueError, KeyError) as e:   # v4.15: 신고내역 파일 시트 이름이 달라도 점검 전체가 멈추지 않게
+        except (ValueError, KeyError) as e:   # v4.16: 신고내역 파일 시트 이름이 달라도 점검 전체가 멈추지 않게
             notes.append(f"V-1 부가세 신고서 대조를 하지 못함: {e}")
     return cands, notes, skipped, ok
 

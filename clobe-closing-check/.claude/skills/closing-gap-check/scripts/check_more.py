@@ -140,7 +140,7 @@ def run_more(j, st, cfg, pre, ledger, prior, base_law, base_name, pre_verdict="�
                 f"{acc}가 결산월 외 {early}개월 있는데 결산월({cm}월)만 없음 — 미지급비용 잔액이 있어도 그 결산월분 {acc} 비용이 장부에 없음 "
                 f"(월평균 {won(avg)}원)", avg)
 
-    # ── B-2 거래처별 매달 비용의 결산월분 없음(v4.15) ──
+    # ── B-2 거래처별 매달 비용의 결산월분 없음(v4.16) ──
     # 비용 계정·거래처 묶음이 결산월 전 달 거의 모두(recurring_min_months 이상, 직전 달 포함) 있는데 결산월만 없고,
     # 결산월에 그 거래처·계정의 미지급비용(미지급금) 계상도 없음 → 결산월분 미계상. 계정 전체로도 결산월이 없으면 누락 의심, 다른 거래처는 있으면 확인 필요
     acr_acc = set(A.get("accrued_expenses", [])) | {"미지급금"}
@@ -234,7 +234,7 @@ def run_more(j, st, cfg, pre, ledger, prior, base_law, base_name, pre_verdict="�
 
         tang = [n for n in names if any(t in n for t in A["tangible_assets"]) and acc_kw not in n
                 and nature.get(n, "자산") == "자산" and not re.search(r"수선|관리|유지|임차|처분", n)]
-        # v4.15: 무형자산(소프트웨어·개발비 등)은 상각액을 자산에서 바로 빼는 방식이 많아 그 자산 계정의 '상각' 대변을 상각 기록으로 봄
+        # v4.16: 무형자산(소프트웨어·개발비 등)은 상각액을 자산에서 바로 빼는 방식이 많아 그 자산 계정의 '상각' 대변을 상각 기록으로 봄
         intang_w = K.get("intangible_assets", [])
         intang = [n for n in names if any(t in n for t in intang_w) and nature.get(n, "자산") == "자산" and "상각" not in n]
         generic = set(A["tangible_assets"]) | set(intang_w) | set(K.get("asset_generic_words", []))
@@ -271,7 +271,7 @@ def run_more(j, st, cfg, pre, ledger, prior, base_law, base_name, pre_verdict="�
                 old_y = lambda m_: "기존" in m_ or any(int(x) < year for x in re.findall(r"(20\d\d)\s*(?:년|\.|-)", m_))
                 memos_new = " ".join(m_ for m_ in crl["memo"] if not old_y(m_))
                 got = [float(x.replace(",", "")) for x in re.findall(r"취득가(?:액)?\s*:?\s*([\d,]{4,})", memos)]
-                # v4.15: 적요가 자산(품목)별로 적혀 있으면('지게차·랙 설비 감가상각') 취득가·'기존' 표시가 없어도 판단
+                # v4.16: 적요가 자산(품목)별로 적혀 있으면('지게차·랙 설비 감가상각') 취득가·'기존' 표시가 없어도 판단
                 itemized = all(specific(m_) for m_ in crl["memo"])
                 miss = []
                 for _, b in buys.iterrows():
